@@ -8,6 +8,10 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-21
+
+The .NET client is `UAnalytics` 0.32.0.
+
 ### Added
 
 - `detection::Cusum` and `Ewma` say which way a signal went and can monitor past one, on every surface. `signal_side` of a point is `upper` or
