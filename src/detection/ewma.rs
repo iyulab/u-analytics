@@ -34,6 +34,8 @@
 //! Roberts, S.W. (1959). "Control Chart Tests Based on Geometric Moving Averages",
 //! *Technometrics* 1(3), pp. 239-250.
 
+use super::{AfterSignal, Side};
+
 /// EWMA chart parameters.
 ///
 /// Implements the Exponentially Weighted Moving Average control chart for
@@ -65,10 +67,15 @@ pub struct Ewma {
     lambda: f64,
     /// Control limit width factor (L), default 3.0.
     l_factor: f64,
+    /// Which shifts signal.
+    side: Side,
+    /// What happens after a signal.
+    after_signal: AfterSignal,
 }
 
 /// Result of EWMA analysis for a single observation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EwmaResult {
     /// EWMA statistic Z_i.
     pub ewma: f64,
@@ -76,8 +83,11 @@ pub struct EwmaResult {
     pub ucl: f64,
     /// Lower control limit at this point (time-varying).
     pub lcl: f64,
-    /// Whether the EWMA statistic exceeds the control limits.
+    /// Whether the EWMA statistic is past a watched limit.
     pub signal: bool,
+    /// Which one: `Some` exactly when `signal` is true, and never
+    /// [`Side::Both`].
+    pub signal_side: Option<Side>,
     /// Index of this observation in the data sequence.
     pub index: usize,
 }
@@ -129,7 +139,30 @@ impl Ewma {
             sigma,
             lambda,
             l_factor,
+            side: Side::default(),
+            after_signal: AfterSignal::default(),
         })
+    }
+
+    /// Signals only on shifts to `side` (default [`Side::Both`]). Both
+    /// statistics and limits are reported either way.
+    ///
+    /// Watching one side leaves out the false alarms of the other, so the
+    /// in-control run length is longer than the two-sided chart's.
+    #[must_use]
+    pub fn with_side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// What the chart does after a signal (default [`AfterSignal::Continue`]).
+    ///
+    /// With [`AfterSignal::Restart`] the statistic is the target again and the
+    /// limits widen from their first width again at the next observation.
+    #[must_use]
+    pub fn with_after_signal(mut self, after_signal: AfterSignal) -> Self {
+        self.after_signal = after_signal;
+        self
     }
 
     /// Computes the time-varying control limit half-width at observation index `i`.
@@ -178,16 +211,20 @@ impl Ewma {
     pub fn analyze(&self, data: &[f64]) -> Vec<EwmaResult> {
         let mut results = Vec::with_capacity(data.len());
         let mut z = self.target;
+        // The observation the chart started (or started over) at: the limits
+        // widen with the distance from it.
+        let mut start = 0;
 
         for (i, &x) in data.iter().enumerate() {
             if !x.is_finite() {
                 // Non-finite observations: carry forward the previous EWMA value.
-                let half_width = self.control_limit_half_width(i + 1);
+                let half_width = self.control_limit_half_width(i - start + 1);
                 results.push(EwmaResult {
                     ewma: z,
                     ucl: self.target + half_width,
                     lcl: self.target - half_width,
                     signal: false,
+                    signal_side: None,
                     index: i,
                 });
                 continue;
@@ -196,18 +233,24 @@ impl Ewma {
             z = self.lambda * x + (1.0 - self.lambda) * z;
 
             // i is 0-based, but the control limit formula uses 1-based indexing
-            let half_width = self.control_limit_half_width(i + 1);
+            let half_width = self.control_limit_half_width(i - start + 1);
             let ucl = self.target + half_width;
             let lcl = self.target - half_width;
-            let signal = z > ucl || z < lcl;
+            let signal_side = self.side.crossed(z > ucl, z < lcl);
 
             results.push(EwmaResult {
                 ewma: z,
                 ucl,
                 lcl,
-                signal,
+                signal: signal_side.is_some(),
+                signal_side,
                 index: i,
             });
+
+            if signal_side.is_some() && self.after_signal == AfterSignal::Restart {
+                z = self.target;
+                start = i + 1;
+            }
         }
 
         results
@@ -215,8 +258,8 @@ impl Ewma {
 
     /// Returns the indices of observations where an EWMA signal occurred.
     ///
-    /// A signal occurs when the EWMA statistic exceeds the upper or lower
-    /// control limit.
+    /// A signal occurs when the EWMA statistic is past a watched control
+    /// limit.
     ///
     /// # Complexity
     ///
@@ -576,5 +619,74 @@ mod tests {
             z_fast_15,
             z_slow_15
         );
+    }
+
+    /// Level shifts up and down with noise, and one missing observation.
+    fn wandering() -> Vec<f64> {
+        let mut data: Vec<f64> = (0..240)
+            .map(|i| {
+                let level = [0.0, 1.5, 0.0, -2.0, 0.0, 0.8][i / 40];
+                level + 0.9 * ((i * 37 % 23) as f64 / 11.0 - 1.0)
+            })
+            .collect();
+        data[50] = f64::NAN;
+        data
+    }
+
+    /// A restart is the chart called again on the observations left after each
+    /// signal, point for point.
+    #[test]
+    fn a_restart_is_the_chart_called_again_on_the_rest() {
+        let data = wandering();
+        for side in [Side::Both, Side::Upper, Side::Lower] {
+            let whole = Ewma::new(0.0, 0.6).expect("valid params").with_side(side);
+            let restarting = Ewma::new(0.0, 0.6)
+                .expect("valid params")
+                .with_side(side)
+                .with_after_signal(AfterSignal::Restart)
+                .analyze(&data);
+
+            let mut pieces = Vec::new();
+            while pieces.len() < data.len() {
+                let offset = pieces.len();
+                let rest = whole.analyze(&data[offset..]);
+                let end = rest
+                    .iter()
+                    .position(|r| r.signal)
+                    .map_or(rest.len(), |i| i + 1);
+                pieces.extend(
+                    rest[..end]
+                        .iter()
+                        .map(|r| (r.index + offset, (r.ewma, r.ucl, r.lcl), r.signal_side)),
+                );
+            }
+            let alarms = pieces.iter().filter(|p| p.2.is_some()).count();
+            assert!(alarms >= 2, "{side:?}: {alarms} alarms compare nothing");
+            let got: Vec<_> = restarting
+                .iter()
+                .map(|r| (r.index, (r.ewma, r.ucl, r.lcl), r.signal_side))
+                .collect();
+            assert_eq!(got, pieces, "{side:?}");
+        }
+    }
+
+    /// Watching one side changes which points signal, not the statistics.
+    #[test]
+    fn one_side_is_the_two_sided_chart_without_the_other_sides_signals() {
+        let data = wandering();
+        let both = Ewma::new(0.0, 0.6).expect("valid params").analyze(&data);
+        assert!(both.iter().all(|r| r.signal == r.signal_side.is_some()));
+        for side in [Side::Upper, Side::Lower] {
+            let one = Ewma::new(0.0, 0.6)
+                .expect("valid params")
+                .with_side(side)
+                .analyze(&data);
+            assert!(one.iter().any(|r| r.signal), "{side:?} never signals");
+            for (a, b) in one.iter().zip(&both) {
+                assert_eq!((a.ewma, a.ucl, a.lcl), (b.ewma, b.ucl, b.lcl));
+                let seen = matches!(b.signal_side, Some(s) if s == side || s == Side::Both);
+                assert_eq!(a.signal_side, seen.then_some(side), "at {}", a.index);
+            }
+        }
     }
 }

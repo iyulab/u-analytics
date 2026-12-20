@@ -3613,7 +3613,7 @@
     },
     {
       "id": "cusum",
-      "summary": "A tabular CUSUM chart (Page 1954) for small persistent shifts in the mean: the upper and lower sums at each point, the decision interval h and the points that signal.",
+      "summary": "A tabular CUSUM chart (Page 1954) for small persistent shifts in the mean: the upper and lower sums at each point, the decision interval h and the points that signal, with the side of each signal; it can watch one side only and start over after a signal.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/cusum.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
@@ -3662,7 +3662,7 @@
     },
     {
       "id": "ewma",
-      "summary": "An EWMA chart (Roberts 1959): the exponentially weighted moving average with its time-varying limits and the points that signal.",
+      "summary": "An EWMA chart (Roberts 1959): the exponentially weighted moving average with its time-varying limits and the points that signal, with the side of each signal; it can watch one side only and start over after a signal.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/ewma.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"

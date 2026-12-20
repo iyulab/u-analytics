@@ -947,28 +947,39 @@ public sealed class AnalyticsClient : IDisposable
     /// <paramref name="target"/>, with known process <paramref name="sigma"/> (&gt; 0).
     /// <paramref name="k"/> is the allowance (≥ 0, default 0.5) and <paramref name="h"/> the
     /// decision interval (&gt; 0, default 5), both in sigmas. Returns <c>h</c>, per-point
-    /// <c>points</c> (<c>index</c>, <c>s_upper</c>, <c>s_lower</c>, <c>signal</c>) on the
-    /// standardized scale, <c>signal_indices</c> and <c>in_control</c>.
+    /// <c>points</c> (<c>index</c>, <c>s_upper</c>, <c>s_lower</c>, <c>signal</c>,
+    /// <c>signal_side</c>) on the standardized scale, <c>signal_indices</c> and <c>in_control</c>.
+    /// <paramref name="side"/> picks the shifts that signal (default both) and
+    /// <paramref name="afterSignal"/> whether the chart carries on after a signal (default) or
+    /// starts over, so that each signal is one alarm.
     /// </summary>
-    public CusumResult Cusum(double[] data, double target, double sigma, double? k = null, double? h = null)
+    public CusumResult Cusum(double[] data, double target, double sigma, double? k = null, double? h = null,
+        ShiftSide? side = null, AfterSignal? afterSignal = null)
         => Call(NativeInterop.uanalytics_cusum, AnalyticsJson.Default.CusumResult,
             ("data", Request.Nums("data", data)), ("target", Request.Num("target", target)),
-            ("sigma", Request.Num("sigma", sigma)), ("k", Request.Num("k", k)), ("h", Request.Num("h", h)));
+            ("sigma", Request.Num("sigma", sigma)), ("k", Request.Num("k", k)), ("h", Request.Num("h", h)),
+            ("side", side is { } s ? Request.Option(s, AnalyticsJson.Default.ShiftSide) : null),
+            ("after_signal", afterSignal is { } a ? Request.Option(a, AnalyticsJson.Default.AfterSignal) : null));
 
     /// <summary>
     /// EWMA chart (Roberts 1959) about <paramref name="target"/> with known process
     /// <paramref name="sigma"/> (&gt; 0). <paramref name="lambda"/> is the smoothing constant
     /// in (0, 1] (default 0.2) and <paramref name="lFactor"/> the limit width in sigmas
     /// (&gt; 0, default 3). Returns per-point <c>points</c> (<c>index</c>, <c>ewma</c>,
-    /// <c>ucl</c>, <c>lcl</c>, <c>signal</c>) -- the limits are exact, so they widen with the
-    /// index -- plus <c>signal_indices</c> and <c>in_control</c>.
+    /// <c>ucl</c>, <c>lcl</c>, <c>signal</c>, <c>signal_side</c>) -- the limits are exact, so they
+    /// widen with the index -- plus <c>signal_indices</c> and <c>in_control</c>.
+    /// <paramref name="side"/> picks the shifts that signal (default both) and
+    /// <paramref name="afterSignal"/> whether the chart carries on after a signal (default) or
+    /// starts over, so that each signal is one alarm.
     /// </summary>
     public EwmaResult Ewma(double[] data, double target, double sigma, double? lambda = null,
-        double? lFactor = null)
+        double? lFactor = null, ShiftSide? side = null, AfterSignal? afterSignal = null)
         => Call(NativeInterop.uanalytics_ewma, AnalyticsJson.Default.EwmaResult,
             ("data", Request.Nums("data", data)), ("target", Request.Num("target", target)),
             ("sigma", Request.Num("sigma", sigma)), ("lambda", Request.Num("lambda", lambda)),
-            ("l_factor", Request.Num("l_factor", lFactor)));
+            ("l_factor", Request.Num("l_factor", lFactor)),
+            ("side", side is { } s ? Request.Option(s, AnalyticsJson.Default.ShiftSide) : null),
+            ("after_signal", afterSignal is { } a ? Request.Option(a, AnalyticsJson.Default.AfterSignal) : null));
 
     // ── Kernel density ──
 

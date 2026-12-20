@@ -3359,6 +3359,58 @@ pub(crate) struct CusumInputDto {
     #[serde(default = "default_cusum_h")]
     #[cfg_attr(feature = "wasm", tsify(optional))]
     pub(crate) h: f64,
+    /// Which shifts signal: `"both"` (default), `"upper"` (above the target
+    /// only) or `"lower"`.
+    #[serde(default = "default_side")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[cfg_attr(feature = "wasm", tsify(type = "\"both\" | \"upper\" | \"lower\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::side")
+    )]
+    pub(crate) side: String,
+    /// What the chart does after a signal: `"continue"` (default -- the
+    /// statistic carries on, and every point past the limit signals) or
+    /// `"restart"` (it starts over, so each signal is one alarm).
+    #[serde(default = "default_after_signal")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[cfg_attr(feature = "wasm", tsify(type = "\"continue\" | \"restart\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::after_signal")
+    )]
+    pub(crate) after_signal: String,
+}
+
+/// The sides of `cusum` and `ewma`: the one watched (`side`) and the one a
+/// signal was on (`signal_side`).
+pub(crate) const SIDES: [(&str, crate::detection::Side); 3] = [
+    ("both", crate::detection::Side::Both),
+    ("upper", crate::detection::Side::Upper),
+    ("lower", crate::detection::Side::Lower),
+];
+
+/// What `cusum` and `ewma` do after a signal, as `after_signal` names it.
+pub(crate) const AFTER_SIGNAL: [(&str, crate::detection::AfterSignal); 2] = [
+    ("continue", crate::detection::AfterSignal::Continue),
+    ("restart", crate::detection::AfterSignal::Restart),
+];
+
+fn default_side() -> String {
+    SIDES[0].0.to_owned()
+}
+
+fn default_after_signal() -> String {
+    AFTER_SIGNAL[0].0.to_owned()
+}
+
+/// The name [`SIDES`] gives the side of a signal.
+fn side_name(side: crate::detection::Side) -> &'static str {
+    SIDES
+        .iter()
+        .find(|(_, s)| *s == side)
+        .map(|(name, _)| *name)
+        .expect("SIDES names every side")
 }
 
 fn default_cusum_k() -> f64 {
@@ -3378,6 +3430,17 @@ pub(crate) struct CusumPointDto {
     pub(crate) s_upper: f64,
     pub(crate) s_lower: f64,
     pub(crate) signal: bool,
+    /// The watched side a signal was on, `null` without one. `"both"`: both sums
+    /// are past `h`, after a large excursion each way.
+    #[cfg_attr(
+        feature = "wasm",
+        tsify(type = "\"both\" | \"upper\" | \"lower\" | null")
+    )]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::side_or_null")
+    )]
+    pub(crate) signal_side: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug)]
@@ -3409,6 +3472,27 @@ pub(crate) struct EwmaInputDto {
     #[serde(default = "default_ewma_l_factor")]
     #[cfg_attr(feature = "wasm", tsify(optional))]
     pub(crate) l_factor: f64,
+    /// Which shifts signal: `"both"` (default), `"upper"` (above the target
+    /// only) or `"lower"`.
+    #[serde(default = "default_side")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[cfg_attr(feature = "wasm", tsify(type = "\"both\" | \"upper\" | \"lower\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::side")
+    )]
+    pub(crate) side: String,
+    /// What the chart does after a signal: `"continue"` (default -- the
+    /// statistic carries on, and every point past the limit signals) or
+    /// `"restart"` (it starts over, so each signal is one alarm).
+    #[serde(default = "default_after_signal")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[cfg_attr(feature = "wasm", tsify(type = "\"continue\" | \"restart\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::after_signal")
+    )]
+    pub(crate) after_signal: String,
 }
 
 fn default_ewma_lambda() -> f64 {
@@ -3429,6 +3513,13 @@ pub(crate) struct EwmaPointDto {
     pub(crate) ucl: f64,
     pub(crate) lcl: f64,
     pub(crate) signal: bool,
+    /// The watched side a signal was on, `null` without one.
+    #[cfg_attr(feature = "wasm", tsify(type = "\"upper\" | \"lower\" | null"))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::one_side_or_null")
+    )]
+    pub(crate) signal_side: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug)]
@@ -3466,6 +3557,8 @@ pub(crate) fn cusum_dto(input: CusumInputDto) -> Result<CusumDto, WireError> {
     if input.data.is_empty() {
         return Err(WireError::empty_input("data"));
     }
+    let side = named("side", &input.side, &SIDES)?;
+    let after_signal = named("after_signal", &input.after_signal, &AFTER_SIGNAL)?;
     let CusumInputDto {
         target,
         sigma,
@@ -3478,7 +3571,9 @@ pub(crate) fn cusum_dto(input: CusumInputDto) -> Result<CusumDto, WireError> {
     chart_parameter("k", k, Bound::Closed(0.0), Bound::Unbounded)?;
     chart_parameter("h", h, Bound::Open(0.0), Bound::Unbounded)?;
     let chart = crate::detection::Cusum::with_params(target, sigma, k, h)
-        .expect("every parameter was checked against the chart's own conditions above");
+        .expect("every parameter was checked against the chart's own conditions above")
+        .with_side(side)
+        .with_after_signal(after_signal);
 
     let results = chart.analyze(&input.data);
     let signal_indices: Vec<usize> = results
@@ -3497,6 +3592,7 @@ pub(crate) fn cusum_dto(input: CusumInputDto) -> Result<CusumDto, WireError> {
                 s_upper: r.s_upper,
                 s_lower: r.s_lower,
                 signal: r.signal,
+                signal_side: r.signal_side.map(side_name),
             })
             .collect(),
     })
@@ -3506,6 +3602,8 @@ pub(crate) fn ewma_dto(input: EwmaInputDto) -> Result<EwmaDto, WireError> {
     if input.data.is_empty() {
         return Err(WireError::empty_input("data"));
     }
+    let side = named("side", &input.side, &SIDES)?;
+    let after_signal = named("after_signal", &input.after_signal, &AFTER_SIGNAL)?;
     let EwmaInputDto {
         target,
         sigma,
@@ -3518,7 +3616,9 @@ pub(crate) fn ewma_dto(input: EwmaInputDto) -> Result<EwmaDto, WireError> {
     chart_parameter("lambda", lambda, Bound::Open(0.0), Bound::Closed(1.0))?;
     chart_parameter("l_factor", l_factor, Bound::Open(0.0), Bound::Unbounded)?;
     let chart = crate::detection::Ewma::with_params(target, sigma, lambda, l_factor)
-        .expect("every parameter was checked against the chart's own conditions above");
+        .expect("every parameter was checked against the chart's own conditions above")
+        .with_side(side)
+        .with_after_signal(after_signal);
 
     let results = chart.analyze(&input.data);
     let signal_indices: Vec<usize> = results
@@ -3537,6 +3637,7 @@ pub(crate) fn ewma_dto(input: EwmaInputDto) -> Result<EwmaDto, WireError> {
                 ucl: r.ucl,
                 lcl: r.lcl,
                 signal: r.signal,
+                signal_side: r.signal_side.map(side_name),
             })
             .collect(),
     })
@@ -8813,6 +8914,23 @@ pub(crate) mod card_schema {
         or_null(crate::engine_card::string_enum(
             super::CAPABILITY_MODELS.iter().copied(),
         ))
+    }
+
+    pub(crate) fn side(_: &mut SchemaGenerator) -> Schema {
+        names(&super::SIDES)
+    }
+
+    pub(crate) fn side_or_null(_: &mut SchemaGenerator) -> Schema {
+        or_null(names(&super::SIDES))
+    }
+
+    /// The side of an EWMA signal: one statistic, so never both.
+    pub(crate) fn one_side_or_null(_: &mut SchemaGenerator) -> Schema {
+        or_null(names(&super::SIDES[1..]))
+    }
+
+    pub(crate) fn after_signal(_: &mut SchemaGenerator) -> Schema {
+        names(&super::AFTER_SIGNAL)
     }
 
     pub(crate) fn pelt_cost(_: &mut SchemaGenerator) -> Schema {

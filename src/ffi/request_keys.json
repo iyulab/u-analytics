@@ -114,9 +114,22 @@
     },
     "uanalytics_cusum": {
       "properties": {
+        "after_signal": {
+          "enum": [
+            "continue",
+            "restart"
+          ]
+        },
         "data": {},
         "h": {},
         "k": {},
+        "side": {
+          "enum": [
+            "both",
+            "upper",
+            "lower"
+          ]
+        },
         "sigma": {},
         "target": {}
       }
@@ -164,9 +177,22 @@
     },
     "uanalytics_ewma": {
       "properties": {
+        "after_signal": {
+          "enum": [
+            "continue",
+            "restart"
+          ]
+        },
         "data": {},
         "l_factor": {},
         "lambda": {},
+        "side": {
+          "enum": [
+            "both",
+            "upper",
+            "lower"
+          ]
+        },
         "sigma": {},
         "target": {}
       }

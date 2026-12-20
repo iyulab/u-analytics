@@ -27,6 +27,8 @@
 //!
 //! Page, E.S. (1954). "Continuous inspection schemes", *Biometrika* 41(1-2), pp. 100-115.
 
+use super::{AfterSignal, Side};
+
 /// CUSUM chart parameters and state.
 ///
 /// Implements the tabular (two-sided) CUSUM procedure for detecting
@@ -57,17 +59,24 @@ pub struct Cusum {
     k: f64,
     /// Decision interval, default 5.0.
     h: f64,
+    /// Which shifts signal.
+    side: Side,
+    /// What happens after a signal.
+    after_signal: AfterSignal,
 }
 
 /// Result of CUSUM analysis for a single observation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CusumResult {
     /// Upper cumulative sum S_H(i).
     pub s_upper: f64,
     /// Lower cumulative sum S_L(i).
     pub s_lower: f64,
-    /// Whether the decision interval was exceeded (S_H > h or S_L > h).
+    /// Whether a watched sum exceeded the decision interval.
     pub signal: bool,
+    /// Which watched sum did: `Some` exactly when `signal` is true.
+    pub signal_side: Option<Side>,
     /// Index of this observation in the data sequence.
     pub index: usize,
 }
@@ -119,7 +128,45 @@ impl Cusum {
             sigma,
             k,
             h,
+            side: Side::default(),
+            after_signal: AfterSignal::default(),
         })
+    }
+
+    /// Signals only on shifts to `side` (default [`Side::Both`]). Both
+    /// statistics and limits are reported either way.
+    ///
+    /// Watching one side leaves out the false alarms of the other, so the
+    /// in-control run length is longer than the two-sided chart's.
+    #[must_use]
+    pub fn with_side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// What the chart does after a signal (default [`AfterSignal::Continue`]).
+    ///
+    /// With [`AfterSignal::Restart`] both sums are zero again at the next
+    /// observation, the usual practice once the cause of a signal has been
+    /// dealt with (Montgomery, *Introduction to Statistical Quality Control*,
+    /// section 9.1).
+    ///
+    /// ```
+    /// use u_analytics::detection::{AfterSignal, Cusum};
+    ///
+    /// // Off target for observations 10 to 19 only.
+    /// let mut data = vec![10.0; 10];
+    /// data.extend([12.0; 10]);
+    /// data.extend([10.0; 10]);
+    /// let chart = Cusum::new(10.0, 1.0).unwrap();
+    /// assert_eq!(chart.signal_points(&data).last(), Some(&29)); // long after the return
+    /// let chart = chart.with_after_signal(AfterSignal::Restart);
+    /// assert_eq!(chart.signal_points(&data), [13, 17]);
+    /// ```
+    #[must_use]
+    pub fn with_after_signal(mut self, after_signal: AfterSignal) -> Self {
+        self.after_signal = after_signal;
+        self
     }
 
     /// Analyzes a sequence of observations and returns CUSUM statistics for each point.
@@ -156,6 +203,7 @@ impl Cusum {
                     s_upper,
                     s_lower,
                     signal: false,
+                    signal_side: None,
                     index: i,
                 });
                 continue;
@@ -165,14 +213,20 @@ impl Cusum {
             s_upper = (s_upper + z - self.k).max(0.0);
             s_lower = (s_lower - z - self.k).max(0.0);
 
-            let signal = s_upper > self.h || s_lower > self.h;
+            let signal_side = self.side.crossed(s_upper > self.h, s_lower > self.h);
 
             results.push(CusumResult {
                 s_upper,
                 s_lower,
-                signal,
+                signal: signal_side.is_some(),
+                signal_side,
                 index: i,
             });
+
+            if signal_side.is_some() && self.after_signal == AfterSignal::Restart {
+                s_upper = 0.0;
+                s_lower = 0.0;
+            }
         }
 
         results
@@ -180,7 +234,7 @@ impl Cusum {
 
     /// Returns the indices of observations where a CUSUM signal occurred.
     ///
-    /// A signal occurs when the upper or lower cumulative sum exceeds the
+    /// A signal occurs when a cumulative sum on the watched side exceeds the
     /// decision interval h.
     ///
     /// # Complexity
@@ -502,5 +556,85 @@ mod tests {
                 r.index
             );
         }
+    }
+
+    /// Level shifts up and down with noise, and one missing observation.
+    fn wandering() -> Vec<f64> {
+        let mut data: Vec<f64> = (0..240)
+            .map(|i| {
+                let level = [0.0, 1.5, 0.0, -2.0, 0.0, 0.8][i / 40];
+                level + 0.9 * ((i * 37 % 23) as f64 / 11.0 - 1.0)
+            })
+            .collect();
+        data[50] = f64::NAN;
+        data
+    }
+
+    /// A restart is the chart called again on the observations left after each
+    /// signal, point for point.
+    #[test]
+    fn a_restart_is_the_chart_called_again_on_the_rest() {
+        let data = wandering();
+        for side in [Side::Both, Side::Upper, Side::Lower] {
+            let whole = Cusum::new(0.0, 1.0).expect("valid params").with_side(side);
+            let restarting = Cusum::new(0.0, 1.0)
+                .expect("valid params")
+                .with_side(side)
+                .with_after_signal(AfterSignal::Restart)
+                .analyze(&data);
+
+            let mut pieces = Vec::new();
+            while pieces.len() < data.len() {
+                let offset = pieces.len();
+                let rest = whole.analyze(&data[offset..]);
+                let end = rest
+                    .iter()
+                    .position(|r| r.signal)
+                    .map_or(rest.len(), |i| i + 1);
+                pieces.extend(
+                    rest[..end]
+                        .iter()
+                        .map(|r| (r.index + offset, (r.s_upper, r.s_lower), r.signal_side)),
+                );
+            }
+            let alarms = pieces.iter().filter(|p| p.2.is_some()).count();
+            assert!(alarms >= 2, "{side:?}: {alarms} alarms compare nothing");
+            let got: Vec<_> = restarting
+                .iter()
+                .map(|r| (r.index, (r.s_upper, r.s_lower), r.signal_side))
+                .collect();
+            assert_eq!(got, pieces, "{side:?}");
+        }
+    }
+
+    /// Watching one side changes which points signal, not the statistics.
+    #[test]
+    fn one_side_is_the_two_sided_chart_without_the_other_sides_signals() {
+        let data = wandering();
+        let both = Cusum::new(0.0, 1.0).expect("valid params").analyze(&data);
+        assert!(both.iter().all(|r| r.signal == r.signal_side.is_some()));
+        for side in [Side::Upper, Side::Lower] {
+            let one = Cusum::new(0.0, 1.0)
+                .expect("valid params")
+                .with_side(side)
+                .analyze(&data);
+            assert!(one.iter().any(|r| r.signal), "{side:?} never signals");
+            for (a, b) in one.iter().zip(&both) {
+                assert_eq!((a.s_upper, a.s_lower), (b.s_upper, b.s_lower));
+                let seen = matches!(b.signal_side, Some(s) if s == side || s == Side::Both);
+                assert_eq!(a.signal_side, seen.then_some(side), "at {}", a.index);
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_excursion_each_way_signals_on_both_sides() {
+        let chart = Cusum::new(0.0, 1.0).expect("valid params");
+        let sides: Vec<_> = chart
+            .analyze(&[20.0, -10.0])
+            .iter()
+            .map(|r| r.signal_side)
+            .collect();
+        assert_eq!(sides, [Some(Side::Upper), Some(Side::Both)]);
     }
 }

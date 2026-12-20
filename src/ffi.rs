@@ -1787,8 +1787,9 @@ wire_export!(
 // ── CUSUM / EWMA (online shift detection) ─────────────────────
 
 wire_export!(
-    /// CUSUM chart (Page 1954) on the standardized scale: `{data, target, sigma, k?, h?}`
-    /// → `{h, points[{index, s_upper, s_lower, signal}], signal_indices, in_control}`.
+    /// CUSUM chart (Page 1954) on the standardized scale: `{data, target, sigma, k?, h?,
+    /// side?, after_signal?}` → `{h, points[{index, s_upper, s_lower, signal, signal_side}],
+    /// signal_indices, in_control}`.
     uanalytics_cusum,
     crate::wire::CusumInputDto,
     |r| crate::wire::cusum_dto(r)
@@ -1796,8 +1797,8 @@ wire_export!(
 
 wire_export!(
     /// EWMA chart (Roberts 1959) with exact, widening limits: `{data, target, sigma,
-    /// lambda?, l_factor?}` → `{points[{index, ewma, ucl, lcl, signal}], signal_indices,
-    /// in_control}`.
+    /// lambda?, l_factor?, side?, after_signal?}` → `{points[{index, ewma, ucl, lcl, signal,
+    /// signal_side}], signal_indices, in_control}`.
     uanalytics_ewma,
     crate::wire::EwmaInputDto,
     |r| crate::wire::ewma_dto(r)

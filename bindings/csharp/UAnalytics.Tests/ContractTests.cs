@@ -175,6 +175,7 @@ public class ContractTests
         ["DetectChangepoints(normal)"] = c => Out(c.DetectChangepoints(Step(), 10, 3, PeltCost.Normal), AnalyticsJson.Default.ChangepointResult),
         ["DetectChangepointsMulti"] = c => Out(c.DetectChangepointsMulti([Step(), Step()]), AnalyticsJson.Default.ChangepointResult),
         ["Cusum"] = c => Out(c.Cusum(Series, 10, 0.25), AnalyticsJson.Default.CusumResult),
+        ["Cusum(restart)"] = c => Out(c.Cusum(Step(), 0, 1, side: ShiftSide.Upper, afterSignal: AfterSignal.Restart), AnalyticsJson.Default.CusumResult),
         ["Ewma"] = c => Out(c.Ewma(Series, 10, 0.25, 0.3, 2.8), AnalyticsJson.Default.EwmaResult),
         ["EstimatePeriod"] = c => Out(c.EstimatePeriod(Seasonal(84, 7)), AnalyticsJson.Default.PeriodResult),
         ["Kde"] = c => Out(c.Kde(Seasonal(84, 7), BandwidthRule.Scott, points: 16), AnalyticsJson.Default.KdeResult),

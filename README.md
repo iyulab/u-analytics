@@ -923,9 +923,12 @@ cusum(input: {
   sigma: number,           // known process sigma; must be > 0
   k?: number,              // reference value / allowance, default 0.5
   h?: number,              // decision interval, default 5.0
+  side?: "both" | "upper" | "lower",       // which shifts signal, default "both"
+  after_signal?: "continue" | "restart",   // default "continue"
 }): {
   h: number,               // echoed, so the boundary can be drawn without restating the input
-  points: { index: number, s_upper: number, s_lower: number, signal: boolean }[],
+  points: { index: number, s_upper: number, s_lower: number, signal: boolean,
+            signal_side: "both" | "upper" | "lower" | null }[],   // null without a signal
   signal_indices: number[],
   in_control: boolean,
 }
@@ -936,8 +939,11 @@ ewma(input: {
   sigma: number,
   lambda?: number,         // smoothing constant in (0, 1], default 0.2
   l_factor?: number,       // limit width factor, default 3.0
+  side?: "both" | "upper" | "lower",
+  after_signal?: "continue" | "restart",
 }): {
-  points: { index: number, ewma: number, ucl: number, lcl: number, signal: boolean }[],
+  points: { index: number, ewma: number, ucl: number, lcl: number, signal: boolean,
+            signal_side: "upper" | "lower" | null }[],
   signal_indices: number[],
   in_control: boolean,
 }
@@ -949,11 +955,32 @@ const data = [...Array(10).fill(10), ...Array(10).fill(12)];
 cusum({ data, target: 10, sigma: 1 }).signal_indices;  // → indices inside the shifted half
 ```
 
+**Looking back, or monitoring.** By default the statistic carries on after a
+signal, so every later point signals until it has worked its way back inside the
+limit, which can be long after the shift ended. That answers «was there a shift»
+for a finished series. To monitor a process where each signal is looked into,
+pass `after_signal: "restart"`: the chart starts over at the next observation and
+each entry of `signal_indices` is one alarm. A shift that persists signals again
+once it has accumulated anew. `signal_side` says which way it went, and `side`
+watches one way only (the other side's false alarms are left out, so the
+in-control run length is longer than the two-sided figure below).
+
+```js
+const { cusum } = require("@iyulab/u-analytics");
+
+// Off target for observations 10 to 19 only
+const data = [...Array(10).fill(10), ...Array(10).fill(12), ...Array(10).fill(10)];
+const chart = { data, target: 10, sigma: 1 };
+cusum(chart).signal_indices.at(-1);                                  // 29: still signalling
+const alarms = cusum({ ...chart, side: "upper", after_signal: "restart" });
+console.log(alarms.signal_indices, alarms.points[13].signal_side);   // [ 13, 17 ] upper
+```
+
 **CUSUM's limit is a single number, EWMA's is per point.** Both cumulative sums
 are on the standardized scale (`z = (x - target) / sigma`) and start at zero, so
 they compare against `h` directly — hence `h` on the chart rather than on each
 point. EWMA's limits are the exact (not asymptotic) ones, so they **widen with
-the index** and are returned per point.
+the index** and are returned per point; after a restart they widen from the start again.
 
 The defaults are the values their sources recommend: `k = 0.5` is optimal for a
 1-sigma shift and `h = 5` gives ARL_0 ≈ 465 (Page 1954); `lambda = 0.2` with

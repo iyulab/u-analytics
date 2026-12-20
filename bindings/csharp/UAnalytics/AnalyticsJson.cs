@@ -59,6 +59,8 @@ namespace UAnalytics;
 [JsonSerializable(typeof(AcfResult))]
 [JsonSerializable(typeof(KdeResult))]
 [JsonSerializable(typeof(BandwidthRule))]
+[JsonSerializable(typeof(ShiftSide))]
+[JsonSerializable(typeof(AfterSignal))]
 [JsonSerializable(typeof(PacfResult))]
 [JsonSerializable(typeof(SpectralResidualResult))]
 [JsonSerializable(typeof(StlResult))]

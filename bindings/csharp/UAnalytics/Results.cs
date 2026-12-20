@@ -667,15 +667,37 @@ public enum PeltCost
 /// <summary>PELT changepoints (the first index of each new segment).</summary>
 public sealed record ChangepointResult(IReadOnlyList<int> Changepoints, int NSegments);
 
-/// <summary>A CUSUM point, on the standardized scale.</summary>
-public sealed record CusumPoint(int Index, double SUpper, double SLower, bool Signal);
+/// <summary>A side of the target: the one a CUSUM or EWMA chart watches, or the one it signalled on.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ShiftSide>))]
+public enum ShiftSide
+{
+    /// <summary>Either way. On a signal: both CUSUM sums are past the limit, after a large excursion each way.</summary>
+    [JsonStringEnumMemberName("both")] Both,
+    /// <summary>Above the target.</summary>
+    [JsonStringEnumMemberName("upper")] Upper,
+    /// <summary>Below the target.</summary>
+    [JsonStringEnumMemberName("lower")] Lower,
+}
+
+/// <summary>What a CUSUM or EWMA chart does after a signal.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AfterSignal>))]
+public enum AfterSignal
+{
+    /// <summary>The statistic carries on: every point past the limit signals, which can outlast the shift.</summary>
+    [JsonStringEnumMemberName("continue")] Continue,
+    /// <summary>The chart starts over: each signal is one alarm, and a shift that persists signals again later.</summary>
+    [JsonStringEnumMemberName("restart")] Restart,
+}
+
+/// <summary>A CUSUM point, on the standardized scale. <see cref="SignalSide"/> is <c>null</c> without a signal.</summary>
+public sealed record CusumPoint(int Index, double SUpper, double SLower, bool Signal, ShiftSide? SignalSide);
 
 /// <summary>CUSUM chart. <see cref="H"/> is the decision interval used, in sigmas.</summary>
 public sealed record CusumResult(
     double H, IReadOnlyList<CusumPoint> Points, IReadOnlyList<int> SignalIndices, bool InControl);
 
-/// <summary>An EWMA point with its exact limits.</summary>
-public sealed record EwmaPoint(int Index, double Ewma, double Ucl, double Lcl, bool Signal);
+/// <summary>An EWMA point with its exact limits. <see cref="SignalSide"/> is <c>null</c> without a signal.</summary>
+public sealed record EwmaPoint(int Index, double Ewma, double Ucl, double Lcl, bool Signal, ShiftSide? SignalSide);
 
 /// <summary>EWMA chart.</summary>
 public sealed record EwmaResult(IReadOnlyList<EwmaPoint> Points, IReadOnlyList<int> SignalIndices, bool InControl);

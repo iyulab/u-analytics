@@ -2150,13 +2150,18 @@ pub fn percentile_capability(
 /// - `k` (optional): reference value / allowance, default `0.5` (optimal for a
 ///   1-sigma shift). Must be non-negative.
 /// - `h` (optional): decision interval, default `5.0` (ARL_0 ~ 465). Must be positive.
+/// - `side` (optional): which shifts signal, `"both"` (default), `"upper"` or
+///   `"lower"`.
+/// - `after_signal` (optional): `"continue"` (default) carries the statistic on,
+///   so every point past the limit signals; `"restart"` starts the chart over,
+///   so each signal is one alarm.
 ///
 /// # Output JSON
 ///
 /// ```json
 /// {
 ///   "h": 5.0,
-///   "points": [{ "index": 0, "s_upper": 0.0, "s_lower": 0.0, "signal": false }],
+///   "points": [{ "index": 0, "s_upper": 0.0, "s_lower": 0.0, "signal": false, "signal_side": null }],
 ///   "signal_indices": [],
 ///   "in_control": true
 /// }
@@ -2185,18 +2190,24 @@ pub fn cusum(
 /// - `sigma` (required): known process standard deviation. Must be positive.
 /// - `lambda` (optional): smoothing constant, default `0.2`. Must be in `(0, 1]`.
 /// - `l_factor` (optional): control-limit width factor, default `3.0`. Must be positive.
+/// - `side` (optional): which shifts signal, `"both"` (default), `"upper"` or
+///   `"lower"`.
+/// - `after_signal` (optional): `"continue"` (default) carries the statistic on,
+///   so every point past the limit signals; `"restart"` starts the chart over,
+///   so each signal is one alarm.
 ///
 /// # Output JSON
 ///
 /// ```json
 /// {
-///   "points": [{ "index": 0, "ewma": 10.02, "ucl": 10.6, "lcl": 9.4, "signal": false }],
+///   "points": [{ "index": 0, "ewma": 10.02, "ucl": 10.6, "lcl": 9.4, "signal": false, "signal_side": null }],
 ///   "signal_indices": [],
 ///   "in_control": true
 /// }
 /// ```
 ///
-/// The limits **widen with the observation index** (they are exact, not asymptotic),
+/// The limits **widen with the observation index** (they are exact, not asymptotic;
+/// after a restart they widen from the start again),
 /// so they are returned per point rather than once for the chart.
 #[wasm_bindgen(unchecked_return_type = "EwmaDto")]
 pub fn ewma(
@@ -4263,6 +4274,56 @@ mod binding_contract_tests {
             ("parameter_out_of_range", Some("sigma")),
             "{e}"
         );
+    }
+
+    #[test]
+    fn cusum_and_ewma_take_a_side_and_a_restart_and_refuse_other_names() {
+        let mut data = vec![10.0; 10];
+        data.extend(vec![12.0; 10]);
+        data.extend(vec![10.0; 10]);
+        let request = |options: serde_json::Value| {
+            let mut body = json!({ "data": data, "target": 10.0, "sigma": 1.0 });
+            for (k, v) in options.as_object().expect("options") {
+                body[k] = v.clone();
+            }
+            body
+        };
+        let cusum =
+            |options| super::cusum_dto(super::from_json(request(options), "input").unwrap());
+        let ewma = |options| super::ewma_dto(super::from_json(request(options), "input").unwrap());
+
+        let c = cusum(json!({ "after_signal": "restart" })).expect("a chart");
+        assert_eq!(c.signal_indices, [13, 17]);
+        assert_eq!(c.points[13].signal_side, Some("upper"));
+        assert_eq!(c.points[14].signal_side, None);
+        assert!(
+            cusum(json!({ "side": "lower" }))
+                .expect("a chart")
+                .in_control
+        );
+        let e = ewma(json!({})).expect("a chart");
+        let first = e.signal_indices[0];
+        assert_eq!(e.points[first].signal_side, Some("upper"));
+        assert!(
+            ewma(json!({ "side": "lower" }))
+                .expect("a chart")
+                .in_control
+        );
+
+        for (options, parameter) in [
+            (json!({ "side": "up" }), "side"),
+            (json!({ "after_signal": "reset" }), "after_signal"),
+        ] {
+            for e in [
+                cusum(options.clone()).expect_err("an unknown name"),
+                ewma(options.clone()).expect_err("an unknown name"),
+            ] {
+                assert_eq!(
+                    (e.code, e.parameter.as_deref()),
+                    ("unknown_option", Some(parameter))
+                );
+            }
+        }
     }
 
     #[test]

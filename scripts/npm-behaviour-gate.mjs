@@ -236,6 +236,21 @@ const nanRef = refusal(() => m.type1_gage_study(readings, Number.NaN, 9, 11))
 ok(nanRef && nanRef.code === 'value_not_finite' && nanRef.parameter === 'reference',
   `NaN reference: ${nanRef ? nanRef.code + ' ' + nanRef.parameter : 'no error'}`)
 
+// CUSUM / EWMA: the side of a signal (null without one), one side only, and a restart that
+// makes each signal one alarm.
+const bump = { data: [...Array(10).fill(10), ...Array(10).fill(12), ...Array(10).fill(10)], target: 10, sigma: 1 }
+for (const fn of ['cusum', 'ewma']) {
+  const on = m[fn](bump), re = m[fn]({ ...bump, after_signal: 'restart' })
+  const first = on.signal_indices[0]
+  ok(re.signal_indices[0] === first && re.signal_indices.length < on.signal_indices.length,
+    `${fn} restart: ${re.signal_indices} of ${on.signal_indices}`)
+  ok(on.points[first].signal_side === 'upper' && on.points[0].signal_side === null, `${fn} signal_side`)
+  ok(m[fn]({ ...bump, side: 'lower' }).in_control === true, `${fn} side: lower`)
+  const bad = refusal(() => m[fn]({ ...bump, after_signal: 'reset' }))
+  ok(bad && bad.code === 'unknown_option' && bad.parameter === 'after_signal' && bad.expected.includes('restart'),
+    `${fn} after_signal: ${bad ? bad.code + ' ' + bad.parameter : 'no error'}`)
+}
+
 // Hotelling T²: a plain JS array of rows crosses the boundary, the pair that leaves the
 // correlation (inside both ranges) is the one flagged, and the `estimates` of a Phase I
 // result go back in as the `reference` of Phase II (`m` stays a whole number on the way).

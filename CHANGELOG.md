@@ -10,6 +10,11 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ### Added
 
+- `detection::Cusum` and `Ewma` say which way a signal went and can monitor past one, on every surface. `signal_side` of a point is `upper` or
+  `lower` (`both` when both CUSUM sums are past the interval), absent without a signal. `side` (`with_side`; default both) signals on shifts
+  one way only. `after_signal: "restart"` (`with_after_signal(AfterSignal::Restart)`) starts the chart over at the observation after a signal,
+  so each signal is one alarm; by default the statistic carries on, and points can signal long after the shift has ended. The defaults give
+  the results of before.
 - `spc::hotelling::contributions(observation, estimates)` and `subgroup_contributions(subgroup_mean, estimates)`, on every surface
   (WebAssembly `hotelling_contributions(observation, reference)` / `hotelling_subgroup_contributions(subgroup_mean, reference)`, C ABI
   `uanalytics_hotelling_contributions` / `uanalytics_hotelling_subgroup_contributions`, .NET `HotellingContributions` /
@@ -22,6 +27,11 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
   add up to `t2` and have no limit, and with strongly correlated variables one that did not move still gets a large `drop_one`.
   One Cholesky factor and `O(p³)` in all; the identity is checked in the tests against the definition (the two statistics by
   Gaussian elimination).
+
+### Changed
+
+- **Breaking** (Rust) `CusumResult` and `EwmaResult` have the new field `signal_side` and are `#[non_exhaustive]`.
+- **Breaking** (.NET) the `CusumPoint` and `EwmaPoint` records have the new member `SignalSide`.
 
 ## [0.37.0] - 2026-11-18
 

@@ -29,11 +29,13 @@
 
 mod cusum;
 mod ewma;
+mod monitor;
 mod pelt;
 mod spectral_residual;
 
 pub use cusum::{Cusum, CusumResult};
 pub use ewma::{Ewma, EwmaResult};
+pub use monitor::{AfterSignal, Side};
 pub use pelt::{CostFunction, MultiPeltResult, Pelt, PeltResult, Penalty};
 #[cfg(any(feature = "wasm", feature = "ffi"))]
 pub(crate) use spectral_residual::CountOption as SrCountOption;
