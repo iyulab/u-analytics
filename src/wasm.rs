@@ -18,8 +18,8 @@ use wasm_bindgen::prelude::*;
 // transports cannot drift apart again. See `crate::wire`.
 use crate::wire::{
     acf_dto, c_chart_dto, capability_dto, correlation_matrix_dto, count_pairs, count_rows,
-    cusum_dto, default_correlation_method, ewma_dto, failure_site, fit_best_dto, g_chart_dto,
-    gage_rr_anova_dto, gage_rr_xbar_r_dto, goodness_of_fit_dto,
+    cusum_dto, default_correlation_method, ewma_dto, failure_site, field_path, fit_best_dto,
+    g_chart_dto, gage_rr_anova_dto, gage_rr_xbar_r_dto, goodness_of_fit_dto,
     hypothesis::{
         adf_dto, anderson_darling_dto, chi_squared_gof_dto, chi_squared_independence_dto,
         fisher_exact_dto, groups_test_dto, jarque_bera_dto, kpss_dto, mann_kendall_dto,
@@ -39,7 +39,7 @@ use crate::wire::{
         WeibullReliabilityInputDto,
     },
     rules_from_json, run_rules_dto, sample_size_value, simple_regression_dto, t_chart_dto,
-    u_chart_dto, xbar_r_dto, xbar_s_dto, AttributeStandardDto, AutocorrelationInputDto,
+    u_chart_dto, xbar_r_dto, xbar_s_dto, Arg, AttributeStandardDto, AutocorrelationInputDto,
     CapabilityInputDto, CorrelationInputDto, CusumInputDto, EwmaInputDto, GageRRInputDto,
     GoodnessOfFitInputDto, KdeInputDto, LimitsInputDto, MultiPeltInputDto,
     MultipleRegressionInputDto, PeltInputDto, PercentileCapabilityInputDto,
@@ -151,8 +151,8 @@ fn to_js<T: Serialize>(val: &T) -> Result<JsValue, JsValue> {
 /// the wrong type. [`find_non_finite`] looks before that happens, so the
 /// refusal names the real reason and the place.
 struct NonFinite {
-    /// The argument's name, then `.key` and `[i]` steps down to the array or
-    /// field that holds the number.
+    /// Where the number sits: `.key` and `[i]` steps down from [`Arg::root`] to
+    /// the array or field that holds it.
     parameter: String,
     /// The number's position, when it is an array element.
     index: Option<usize>,
@@ -213,7 +213,7 @@ fn find_non_finite(value: &JsValue, parameter: &str, allow_nan: bool) -> Option<
     for entry in js_sys::Object::entries(object).iter() {
         let pair: js_sys::Array = wasm_bindgen::JsCast::unchecked_into(entry);
         let key = pair.get(0).as_string().unwrap_or_default();
-        let inner = find_non_finite(&pair.get(1), &format!("{parameter}.{key}"), allow_nan);
+        let inner = find_non_finite(&pair.get(1), &field_path(parameter, &key), allow_nan);
         if inner.is_some() {
             return inner;
         }
@@ -223,7 +223,8 @@ fn find_non_finite(value: &JsValue, parameter: &str, allow_nan: bool) -> Option<
 
 /// Deserialize a native JS value, rejecting JSON strings with an actionable
 /// message and prefixing the offending parameter name to any serde error.
-fn from_js<T: serde::de::DeserializeOwned>(value: JsValue, param: &str) -> Result<T, JsValue> {
+fn from_js<T: serde::de::DeserializeOwned>(value: JsValue, arg: Arg) -> Result<T, JsValue> {
+    let param = arg.name();
     if value.as_string().is_some() {
         return Err(js_err(
             WireError::new(
@@ -237,7 +238,10 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue, param: &str) -> Resul
             .about(param.to_owned()),
         ));
     }
-    if let Some(found) = find_non_finite(&value, param, false) {
+    if let Some(mut found) = find_non_finite(&value, arg.root(), false) {
+        if found.parameter.is_empty() {
+            found.parameter.push_str(param);
+        }
         return Err(js_err(
             WireError::new(
                 crate::wire::code::VALUE_NOT_FINITE,
@@ -257,7 +261,7 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue, param: &str) -> Resul
             format!("{param}: {e}"),
         ))
     })?;
-    from_json(json, param).map_err(js_err)
+    from_json(json, arg).map_err(js_err)
 }
 
 /// The half of [`from_js`] that enforces the wire schema, split out so it can
@@ -266,10 +270,11 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue, param: &str) -> Resul
 /// does, rather than a parallel one that could drift from it.
 fn from_json<T: serde::de::DeserializeOwned>(
     json: serde_json::Value,
-    param: &str,
+    arg: Arg,
 ) -> Result<T, WireError> {
+    let param = arg.name();
     serde_path_to_error::deserialize(json).map_err(|e| {
-        let (parameter, index) = failure_site(param, e.path());
+        let (parameter, index) = failure_site(arg, e.path());
         WireError::new(
             crate::wire::code::MALFORMED_INPUT,
             index,
@@ -623,7 +628,7 @@ pub fn short_run_p_chart(
     #[wasm_bindgen(unchecked_optional_param_type = "ShortRunAttributeOptions | null")]
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let json: serde_json::Value = from_js(samples, "samples")?;
+    let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = count_pairs(&json, "samples").map_err(js_err)?;
     let groups = read_groups(groups)?;
     let centers = short_run_attributes_options(options)?;
@@ -658,7 +663,7 @@ pub fn short_run_u_chart(
     #[wasm_bindgen(unchecked_optional_param_type = "ShortRunAttributeOptions | null")]
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let json: serde_json::Value = from_js(samples, "samples")?;
+    let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = rate_pairs(&json, "samples").map_err(js_err)?;
     let groups = read_groups(groups)?;
     let centers = short_run_attributes_options(options)?;
@@ -667,7 +672,7 @@ pub fn short_run_u_chart(
 
 /// The `groups` argument of the short-run charts.
 fn read_groups(groups: JsValue) -> Result<Vec<usize>, JsValue> {
-    let json: serde_json::Value = from_js(groups, "groups")?;
+    let json: serde_json::Value = from_js(groups, Arg::Part("groups"))?;
     group_rows(&json, "groups").map_err(js_err)
 }
 
@@ -734,7 +739,7 @@ pub fn hotelling_phase_ii(
     #[wasm_bindgen(unchecked_optional_param_type = "number | null")] alpha: Option<f64>,
 ) -> Result<JsValue, JsValue> {
     let observations = read_number_rows(&observations, "observations").map_err(js_err)?;
-    let reference: HotellingReferenceDto = from_js(reference, "reference")?;
+    let reference: HotellingReferenceDto = from_js(reference, Arg::Part("reference"))?;
     to_js(&phase_ii_dto(&observations, reference, alpha).map_err(js_err)?)
 }
 
@@ -765,7 +770,7 @@ pub fn hotelling_subgroup_phase_i(
     #[wasm_bindgen(unchecked_param_type = "number[][][]")] subgroups: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "number | null")] alpha: Option<f64>,
 ) -> Result<JsValue, JsValue> {
-    let subgroups: Vec<Vec<Vec<f64>>> = from_js(subgroups, "subgroups")?;
+    let subgroups: Vec<Vec<Vec<f64>>> = from_js(subgroups, Arg::Part("subgroups"))?;
     to_js(&subgroup_phase_i_dto(&subgroups, alpha).map_err(js_err)?)
 }
 
@@ -793,8 +798,8 @@ pub fn hotelling_subgroup_phase_ii(
     #[wasm_bindgen(unchecked_param_type = "HotellingSubgroupReferenceDto")] reference: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "number | null")] alpha: Option<f64>,
 ) -> Result<JsValue, JsValue> {
-    let subgroups: Vec<Vec<Vec<f64>>> = from_js(subgroups, "subgroups")?;
-    let reference: HotellingSubgroupReferenceDto = from_js(reference, "reference")?;
+    let subgroups: Vec<Vec<Vec<f64>>> = from_js(subgroups, Arg::Part("subgroups"))?;
+    let reference: HotellingSubgroupReferenceDto = from_js(reference, Arg::Part("reference"))?;
     to_js(&subgroup_phase_ii_dto(&subgroups, reference, alpha).map_err(js_err)?)
 }
 
@@ -831,7 +836,7 @@ pub fn hotelling_contributions(
     #[wasm_bindgen(unchecked_param_type = "HotellingReferenceDto")] reference: JsValue,
 ) -> Result<JsValue, JsValue> {
     let observation = read_numbers(&observation, "observation").map_err(js_err)?;
-    let reference: HotellingReferenceDto = from_js(reference, "reference")?;
+    let reference: HotellingReferenceDto = from_js(reference, Arg::Part("reference"))?;
     to_js(&contributions_dto(&observation, reference).map_err(js_err)?)
 }
 
@@ -859,7 +864,7 @@ pub fn hotelling_subgroup_contributions(
     #[wasm_bindgen(unchecked_param_type = "HotellingSubgroupReferenceDto")] reference: JsValue,
 ) -> Result<JsValue, JsValue> {
     let subgroup_mean = read_numbers(&subgroup_mean, "subgroup_mean").map_err(js_err)?;
-    let reference: HotellingSubgroupReferenceDto = from_js(reference, "reference")?;
+    let reference: HotellingSubgroupReferenceDto = from_js(reference, Arg::Part("reference"))?;
     to_js(&subgroup_contributions_dto(&subgroup_mean, reference).map_err(js_err)?)
 }
 
@@ -868,7 +873,7 @@ fn short_run_variables_options(
     takes: &'static str,
 ) -> Result<VariablesOptions, JsValue> {
     let value = match options {
-        Some(o) if !o.is_undefined() && !o.is_null() => Some(from_js(o, "options")?),
+        Some(o) if !o.is_undefined() && !o.is_null() => Some(from_js(o, Arg::Request("options"))?),
         _ => None,
     };
     variables_options(value, takes).map_err(js_err)
@@ -876,7 +881,7 @@ fn short_run_variables_options(
 
 fn short_run_attributes_options(options: Option<JsValue>) -> Result<Option<Vec<f64>>, JsValue> {
     let value = match options {
-        Some(o) if !o.is_undefined() && !o.is_null() => Some(from_js(o, "options")?),
+        Some(o) if !o.is_undefined() && !o.is_null() => Some(from_js(o, Arg::Request("options"))?),
         _ => None,
     };
     attributes_options(value).map_err(js_err)
@@ -903,7 +908,7 @@ pub fn run_rules(
     #[wasm_bindgen(unchecked_optional_param_type = "RuleOptions | null")] options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let values = read_numbers(&values, "values").map_err(js_err)?;
-    let limits: LimitsInputDto = from_js(limits, "limits")?;
+    let limits: LimitsInputDto = from_js(limits, Arg::Part("limits"))?;
     let rules = rules_option(options)?;
     to_js(&run_rules_dto(values, limits, rules).map_err(js_err)?)
 }
@@ -974,7 +979,7 @@ export interface ShortRunAttributeOptions {
 fn rules_option(options: Option<JsValue>) -> Result<crate::spc::RuleSet, JsValue> {
     match options {
         Some(o) if !o.is_undefined() && !o.is_null() => {
-            rules_from_json(Some(from_js(o, "options")?)).map_err(js_err)
+            rules_from_json(Some(from_js(o, Arg::Request("options"))?)).map_err(js_err)
         }
         _ => Ok(crate::spc::RuleSet::default()),
     }
@@ -985,7 +990,7 @@ fn rules_option(options: Option<JsValue>) -> Result<crate::spc::RuleSet, JsValue
 fn chart_options(options: Option<JsValue>) -> Result<(crate::spc::RuleSet, Option<f64>), JsValue> {
     match options {
         Some(o) if !o.is_undefined() && !o.is_null() => {
-            let value: serde_json::Value = from_js(o, "options")?;
+            let value: serde_json::Value = from_js(o, Arg::Request("options"))?;
             let sigma = crate::wire::sigma_from_json(Some(&value)).map_err(js_err)?;
             let rules = rules_from_json(Some(value)).map_err(js_err)?;
             Ok((rules, sigma))
@@ -997,7 +1002,7 @@ fn chart_options(options: Option<JsValue>) -> Result<(crate::spc::RuleSet, Optio
 /// Reads the optional `{ p_bar?, u_bar?, phi? }` standard of an attributes chart.
 fn standard_option(options: Option<JsValue>) -> Result<AttributeStandardDto, JsValue> {
     match options {
-        Some(o) if !o.is_undefined() && !o.is_null() => from_js(o, "options"),
+        Some(o) if !o.is_undefined() && !o.is_null() => from_js(o, Arg::Request("options")),
         _ => Ok(AttributeStandardDto::default()),
     }
 }
@@ -1037,7 +1042,7 @@ pub fn p_chart(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let json: serde_json::Value = from_js(samples, "samples")?;
+    let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = count_pairs(&json, "samples").map_err(js_err)?;
     let standard = standard_option(options)?;
     to_js(&p_chart_dto(&samples, &standard).map_err(js_err)?)
@@ -1093,7 +1098,7 @@ pub fn p_chart(
 pub fn process_capability(
     #[wasm_bindgen(unchecked_param_type = "CapabilityInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: CapabilityInputDto = from_js(input, "input")?;
+    let input: CapabilityInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&capability_dto(input).map_err(js_err)?)
 }
 
@@ -1134,7 +1139,7 @@ pub fn anderson_darling_test(
 pub fn adf_test(
     #[wasm_bindgen(unchecked_param_type = "AdfInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: AdfInputDto = from_js(input, "input")?;
+    let input: AdfInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&adf_dto(input).map_err(js_err)?)
 }
 
@@ -1155,7 +1160,7 @@ pub fn adf_test(
 pub fn kpss_test(
     #[wasm_bindgen(unchecked_param_type = "KpssInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: KpssInputDto = from_js(input, "input")?;
+    let input: KpssInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&kpss_dto(input).map_err(js_err)?)
 }
 
@@ -1190,7 +1195,7 @@ pub fn correlation_matrix(
 ) -> Result<JsValue, JsValue> {
     let variables = read_number_rows(&variables, "variables").map_err(js_err)?;
     let options: CorrelationOptions = match options {
-        Some(v) if !v.is_null() && !v.is_undefined() => from_js(v, "options")?,
+        Some(v) if !v.is_null() && !v.is_undefined() => from_js(v, Arg::Request("options"))?,
         _ => CorrelationOptions::default(),
     };
     let input = CorrelationInputDto {
@@ -1234,7 +1239,7 @@ pub fn simple_regression(
     let x = read_numbers(&x, "x").map_err(js_err)?;
     let y = read_numbers(&y, "y").map_err(js_err)?;
     let options: RegressionOptions = match options {
-        Some(v) if !v.is_null() && !v.is_undefined() => from_js(v, "options")?,
+        Some(v) if !v.is_null() && !v.is_undefined() => from_js(v, Arg::Request("options"))?,
         _ => RegressionOptions::default(),
     };
     to_js(
@@ -1270,7 +1275,7 @@ pub fn simple_regression(
 pub fn multiple_regression(
     #[wasm_bindgen(unchecked_param_type = "MultipleRegressionInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: MultipleRegressionInputDto = from_js(input, "input")?;
+    let input: MultipleRegressionInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&crate::wire::multiple_regression_dto(input).map_err(js_err)?)
 }
 
@@ -1304,7 +1309,7 @@ pub fn multiple_regression(
 pub fn exponential_smoothing(
     #[wasm_bindgen(unchecked_param_type = "SmoothingInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: SmoothingInputDto = from_js(input, "input")?;
+    let input: SmoothingInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&crate::wire::exponential_smoothing_dto(input).map_err(js_err)?)
 }
 
@@ -1327,7 +1332,7 @@ pub fn exponential_smoothing(
 pub fn prediction_errors(
     #[wasm_bindgen(unchecked_param_type = "PredictionErrorsInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: PredictionErrorsInputDto = from_js(input, "input")?;
+    let input: PredictionErrorsInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&crate::wire::prediction_errors_dto(input).map_err(js_err)?)
 }
 
@@ -1354,7 +1359,7 @@ pub fn fit_best(
 pub fn goodness_of_fit(
     #[wasm_bindgen(unchecked_param_type = "GoodnessOfFitInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: GoodnessOfFitInputDto = from_js(input, "input")?;
+    let input: GoodnessOfFitInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&goodness_of_fit_dto(input).map_err(js_err)?)
 }
 
@@ -1388,7 +1393,7 @@ pub fn laney_p_chart(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let json: serde_json::Value = from_js(samples, "samples")?;
+    let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = count_pairs(&json, "samples").map_err(js_err)?;
     let standard = standard_option(options)?;
     to_js(&laney_p_dto(&samples, &standard).map_err(js_err)?)
@@ -1416,9 +1421,9 @@ pub fn np_chart(
     #[wasm_bindgen(unchecked_param_type = "number[]")] defectives: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] sample_size: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let defectives: serde_json::Value = from_js(defectives, "defectives")?;
+    let defectives: serde_json::Value = from_js(defectives, Arg::Part("defectives"))?;
     let defectives = count_rows(&defectives, "defectives").map_err(js_err)?;
-    let sample_size: serde_json::Value = from_js(sample_size, "sample_size")?;
+    let sample_size: serde_json::Value = from_js(sample_size, Arg::Part("sample_size"))?;
     let sample_size = sample_size_value(&sample_size, "sample_size").map_err(js_err)?;
     to_js(&np_chart_dto(&defectives, sample_size).map_err(js_err)?)
 }
@@ -1441,7 +1446,7 @@ pub fn np_chart(
 pub fn c_chart(
     #[wasm_bindgen(unchecked_param_type = "number[]")] defects: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let defects: serde_json::Value = from_js(defects, "defects")?;
+    let defects: serde_json::Value = from_js(defects, Arg::Part("defects"))?;
     let defects = count_rows(&defects, "defects").map_err(js_err)?;
     to_js(&c_chart_dto(&defects).map_err(js_err)?)
 }
@@ -1473,7 +1478,7 @@ pub fn u_chart(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let json: serde_json::Value = from_js(samples, "samples")?;
+    let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = rate_pairs(&json, "samples").map_err(js_err)?;
     let standard = standard_option(options)?;
     to_js(&u_chart_dto(&samples, &standard).map_err(js_err)?)
@@ -1502,7 +1507,7 @@ pub fn laney_u_chart(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let json: serde_json::Value = from_js(samples, "samples")?;
+    let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = rate_pairs(&json, "samples").map_err(js_err)?;
     let standard = standard_option(options)?;
     to_js(&laney_u_dto(&samples, &standard).map_err(js_err)?)
@@ -1707,7 +1712,7 @@ pub fn tolerance_factor(
     confidence: f64,
     #[wasm_bindgen(unchecked_param_type = "\"two_sided\" | \"one_sided\"")] sided: JsValue,
 ) -> Result<f64, JsValue> {
-    let n: Whole = from_js(n, "n")?;
+    let n: Whole = from_js(n, Arg::Part("n"))?;
     let sided = read_name(&sided, "sided").map_err(js_err)?;
     tolerance_factor_value(n, coverage, confidence, &sided).map_err(js_err)
 }
@@ -1818,7 +1823,7 @@ fn read_observation(value: JsValue) -> Result<ObservationDto, JsValue> {
         .and_then(|v| v.as_string())
         .unwrap_or_default();
     check_truncation(&name).map_err(js_err)?;
-    from_js(value, "observation")
+    from_js(value, Arg::Part("observation"))
 }
 
 /// The optional settings argument of the counter functions.
@@ -1826,7 +1831,7 @@ fn read_counter_options(
     options: Option<JsValue>,
 ) -> Result<crate::wire::counter::CounterOptionsDto, JsValue> {
     match options {
-        Some(o) if !o.is_undefined() && !o.is_null() => from_js(o, "options"),
+        Some(o) if !o.is_undefined() && !o.is_null() => from_js(o, Arg::Request("options")),
         _ => Ok(Default::default()),
     }
 }
@@ -1965,7 +1970,7 @@ pub fn chi_squared_independence(
 pub fn fisher_exact_test(
     #[wasm_bindgen(unchecked_param_type = "[[number, number], [number, number]]")] table: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let table: serde_json::Value = from_js(table, "table")?;
+    let table: serde_json::Value = from_js(table, Arg::Part("table"))?;
     to_js(&fisher_exact_dto(&table).map_err(js_err)?)
 }
 
@@ -2018,7 +2023,7 @@ pub fn benjamini_hochberg(
 pub fn detect_changepoints(
     #[wasm_bindgen(unchecked_param_type = "PeltInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: PeltInputDto = from_js(input, "input")?;
+    let input: PeltInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&pelt_dto(input).map_err(js_err)?)
 }
 
@@ -2051,7 +2056,7 @@ pub fn detect_changepoints(
 pub fn detect_changepoints_multi(
     #[wasm_bindgen(unchecked_param_type = "MultiPeltInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: MultiPeltInputDto = from_js(input, "input")?;
+    let input: MultiPeltInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&multi_pelt_dto(input).map_err(js_err)?)
 }
 
@@ -2080,7 +2085,7 @@ pub fn detect_changepoints_multi(
 pub fn gage_rr_xbar_r(
     #[wasm_bindgen(unchecked_param_type = "GageRRInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: GageRRInputDto = from_js(input, "input")?;
+    let input: GageRRInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&gage_rr_xbar_r_dto(input).map_err(js_err)?)
 }
 
@@ -2099,7 +2104,7 @@ pub fn gage_rr_xbar_r(
 pub fn gage_rr_anova(
     #[wasm_bindgen(unchecked_param_type = "GageRRInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: GageRRInputDto = from_js(input, "input")?;
+    let input: GageRRInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&gage_rr_anova_dto(input).map_err(js_err)?)
 }
 
@@ -2128,7 +2133,7 @@ pub fn gage_rr_anova(
 pub fn percentile_capability(
     #[wasm_bindgen(unchecked_param_type = "PercentileCapabilityInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: PercentileCapabilityInputDto = from_js(input, "input")?;
+    let input: PercentileCapabilityInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&percentile_capability_dto(input).map_err(js_err)?)
 }
 
@@ -2173,7 +2178,7 @@ pub fn percentile_capability(
 pub fn cusum(
     #[wasm_bindgen(unchecked_param_type = "CusumInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: CusumInputDto = from_js(input, "input")?;
+    let input: CusumInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&cusum_dto(input).map_err(js_err)?)
 }
 
@@ -2213,7 +2218,7 @@ pub fn cusum(
 pub fn ewma(
     #[wasm_bindgen(unchecked_param_type = "EwmaInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: EwmaInputDto = from_js(input, "input")?;
+    let input: EwmaInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&ewma_dto(input).map_err(js_err)?)
 }
 
@@ -2255,7 +2260,7 @@ pub fn ewma(
 pub fn boxcox_capability(
     #[wasm_bindgen(unchecked_param_type = "BoxcoxCapabilityInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: BoxcoxCapabilityInputDto = from_js(input, "input")?;
+    let input: BoxcoxCapabilityInputDto = from_js(input, Arg::Request("input"))?;
     let dto = boxcox_capability_dto(input).map_err(js_err)?;
     to_js(&dto)
 }
@@ -2303,7 +2308,7 @@ pub fn boxcox_capability(
 pub fn kde(
     #[wasm_bindgen(unchecked_param_type = "KdeInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: KdeInputDto = from_js(input, "input")?;
+    let input: KdeInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&kde_dto(input).map_err(js_err)?)
 }
 
@@ -2317,7 +2322,7 @@ pub fn kde(
 pub fn acf(
     #[wasm_bindgen(unchecked_param_type = "AutocorrelationInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: AutocorrelationInputDto = from_js(input, "input")?;
+    let input: AutocorrelationInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&acf_dto(input).map_err(js_err)?)
 }
 
@@ -2329,7 +2334,7 @@ pub fn acf(
 pub fn pacf(
     #[wasm_bindgen(unchecked_param_type = "AutocorrelationInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: AutocorrelationInputDto = from_js(input, "input")?;
+    let input: AutocorrelationInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&pacf_dto(input).map_err(js_err)?)
 }
 
@@ -2337,7 +2342,7 @@ pub fn pacf(
 pub fn estimate_period(
     #[wasm_bindgen(unchecked_param_type = "SeasonalityInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: SeasonalityInputDto = from_js(input, "input")?;
+    let input: SeasonalityInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&crate::wire::seasonality_dto(input).map_err(js_err)?)
 }
 
@@ -2383,7 +2388,7 @@ pub fn estimate_period(
 pub fn spectral_residual(
     #[wasm_bindgen(unchecked_param_type = "SpectralResidualInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: SpectralResidualInputDto = from_js(input, "input")?;
+    let input: SpectralResidualInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&crate::wire::spectral_residual_dto(input).map_err(js_err)?)
 }
 
@@ -2412,7 +2417,7 @@ pub fn spectral_residual(
 pub fn stl(
     #[wasm_bindgen(unchecked_param_type = "StlInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: StlInputDto = from_js(input, "input")?;
+    let input: StlInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&crate::wire::stl_dto(input).map_err(js_err)?)
 }
 
@@ -2484,7 +2489,9 @@ pub fn weibull_mle(
         _ => Vec::new(),
     };
     let options = match options {
-        Some(o) if !o.is_undefined() && !o.is_null() => from_js::<WeibullMleOptions>(o, "options")?,
+        Some(o) if !o.is_undefined() && !o.is_null() => {
+            from_js::<WeibullMleOptions>(o, Arg::Request("options"))?
+        }
         _ => WeibullMleOptions::default(),
     };
     to_js(
@@ -2553,7 +2560,7 @@ pub fn weibull_mrr(
 pub fn weibull_reliability(
     #[wasm_bindgen(unchecked_param_type = "WeibullReliabilityInputDto")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: WeibullReliabilityInputDto = from_js(input, "input")?;
+    let input: WeibullReliabilityInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&weibull_reliability_dto(input).map_err(js_err)?)
 }
 
@@ -2564,7 +2571,7 @@ mod dto_strictness_tests {
     use serde_json::json;
 
     fn assert_rejects_unknown<T: serde::de::DeserializeOwned>(v: serde_json::Value) {
-        match super::from_json::<T>(v, "input") {
+        match super::from_json::<T>(v, super::Arg::Request("input")) {
             Ok(_) => panic!("unknown key must be rejected"),
             Err(e) => {
                 assert!(e.message.contains("unknown field"), "{e}");
@@ -2869,7 +2876,7 @@ mod binding_contract_tests {
         assert!((k - 3.393429478712608).abs() < 1e-11);
         // The same whole number read from a float.
         assert_eq!(
-            super::from_json::<Whole>(serde_json::json!(10.0), "n")
+            super::from_json::<Whole>(serde_json::json!(10.0), Arg::Part("n"))
                 .unwrap()
                 .0,
             10.0
@@ -2882,9 +2889,9 @@ mod binding_contract_tests {
 
         // A count: a fraction is a shape error where it sits, a number outside
         // the range is a range error -- a negative one the same as a small one.
-        let e = super::from_json::<Whole>(serde_json::json!(2.5), "n").unwrap_err();
+        let e = super::from_json::<Whole>(serde_json::json!(2.5), Arg::Part("n")).unwrap_err();
         assert_eq!(at(e), ("malformed_input", Some("n".to_string())));
-        let e = super::from_json::<Whole>(serde_json::json!(null), "n").unwrap_err();
+        let e = super::from_json::<Whole>(serde_json::json!(null), Arg::Part("n")).unwrap_err();
         assert_eq!(at(e), ("malformed_input", Some("n".to_string())));
         for got in [1.0, 0.0, -1.0] {
             let e = tolerance_factor_value(Whole(got), 0.95, 0.95, "two_sided").unwrap_err();
@@ -3378,8 +3385,10 @@ mod binding_contract_tests {
     }
 
     fn dto(v: serde_json::Value) -> Result<crate::wire::CapabilityDto, String> {
-        capability_dto(from_json::<CapabilityInputDto>(v, "input").map_err(|e| e.message)?)
-            .map_err(|e| format!("{} [{}]", e.message, e.parameter.as_deref().unwrap_or("-")))
+        capability_dto(
+            from_json::<CapabilityInputDto>(v, Arg::Request("input")).map_err(|e| e.message)?,
+        )
+        .map_err(|e| format!("{} [{}]", e.message, e.parameter.as_deref().unwrap_or("-")))
     }
 
     /// `sigma_hat` from the chart the measurements actually came from -- the
@@ -3603,7 +3612,7 @@ mod binding_contract_tests {
             let e = capability_dto(
                 from_json::<CapabilityInputDto>(
                     json!({ "data": flat(), "usl": 11.0, "confidence": bad }),
-                    "input",
+                    Arg::Request("input"),
                 )
                 .unwrap(),
             )
@@ -3617,7 +3626,7 @@ mod binding_contract_tests {
         let e = capability_dto(
             from_json::<CapabilityInputDto>(
                 json!({ "data": flat(), "usl": 11.0, "sigma_within": 0.2, "sigma_within_df": 0.0 }),
-                "input",
+                Arg::Request("input"),
             )
             .unwrap(),
         )
@@ -3629,7 +3638,7 @@ mod binding_contract_tests {
         let e = capability_dto(
             from_json::<CapabilityInputDto>(
                 json!({ "data": flat(), "usl": 11.0, "sigma_within_df": 20.0 }),
-                "input",
+                Arg::Request("input"),
             )
             .unwrap(),
         )
@@ -3827,7 +3836,7 @@ mod binding_contract_tests {
     fn limits_input_rejects_unknown_keys() {
         let e = from_json::<LimitsInputDto>(
             json!({ "ucl": 1.0, "cl": 0.0, "lcl": -1.0, "usl": 2.0 }),
-            "limits",
+            Arg::Part("limits"),
         )
         .err()
         .expect("unknown key");
@@ -3951,9 +3960,11 @@ mod binding_contract_tests {
     #[test]
     fn boxcox_reports_lambda_and_long_term_indices_matching_the_crate() {
         let data: Vec<f64> = (1..=20).map(|i| (i as f64 * 0.3_f64).exp()).collect();
-        let input: super::BoxcoxCapabilityInputDto =
-            super::from_json(json!({ "data": data, "usl": 100.0, "lsl": 1.0 }), "input")
-                .expect("valid input");
+        let input: super::BoxcoxCapabilityInputDto = super::from_json(
+            json!({ "data": data, "usl": 100.0, "lsl": 1.0 }),
+            Arg::Request("input"),
+        )
+        .expect("valid input");
         let dto = super::boxcox_capability_dto(input).expect("skewed data is analysable");
 
         let native = crate::capability::boxcox_capability(
@@ -3987,7 +3998,7 @@ mod binding_contract_tests {
         ];
         for case in cases {
             let parsed: super::BoxcoxCapabilityInputDto =
-                super::from_json(case.clone(), "input").expect("parses");
+                super::from_json(case.clone(), Arg::Request("input")).expect("parses");
             assert!(
                 super::boxcox_capability_dto(parsed).is_err(),
                 "should be refused: {case}"
@@ -4009,7 +4020,7 @@ mod binding_contract_tests {
             .collect();
         let narrow: super::BoxcoxCapabilityInputDto = super::from_json(
             json!({ "data": data, "lambda_range": [-2.0, 2.0] }),
-            "input",
+            Arg::Request("input"),
         )
         .expect("valid input");
         let dto = super::boxcox_capability_dto(narrow).expect("no limits is allowed");
@@ -4021,7 +4032,7 @@ mod binding_contract_tests {
         );
 
         let default: super::BoxcoxCapabilityInputDto =
-            super::from_json(json!({ "data": data }), "input").expect("valid input");
+            super::from_json(json!({ "data": data }), Arg::Request("input")).expect("valid input");
         let dto = super::boxcox_capability_dto(default).expect("default range");
         assert!(!dto.lambda_at_bound, "lambda={}", dto.lambda);
     }
@@ -4055,7 +4066,7 @@ mod binding_contract_tests {
     fn a_bad_value_inside_an_input_object_is_refused_where_it_sits() {
         let e = super::from_json::<super::CusumInputDto>(
             json!({ "data": [1.0, null, 3.0], "target": 1.0, "sigma": 1.0 }),
-            "input",
+            Arg::Request("input"),
         )
         .err()
         .expect("null is not a number");
@@ -4067,7 +4078,7 @@ mod binding_contract_tests {
 
         let e = super::from_json::<super::MultiPeltInputDto>(
             json!({ "signals": [[1.0, 2.0], [3.0, "4"]] }),
-            "input",
+            Arg::Request("input"),
         )
         .err()
         .expect("a string is not a number");
@@ -4080,16 +4091,19 @@ mod binding_contract_tests {
         // Not inside an array: the field, no index.
         let e = super::from_json::<super::CusumInputDto>(
             json!({ "data": [1.0], "target": "ten", "sigma": 1.0 }),
-            "input",
+            Arg::Request("input"),
         )
         .err()
         .expect("target is a number");
         assert_eq!((e.parameter.as_deref(), e.index), (Some("target"), None));
 
         // A missing field is the argument's.
-        let e = super::from_json::<super::CusumInputDto>(json!({ "data": [1.0] }), "input")
-            .err()
-            .expect("target is required");
+        let e = super::from_json::<super::CusumInputDto>(
+            json!({ "data": [1.0] }),
+            Arg::Request("input"),
+        )
+        .err()
+        .expect("target is required");
         assert_eq!(e.parameter.as_deref(), Some("input"), "{e}");
     }
 
@@ -4116,11 +4130,16 @@ mod binding_contract_tests {
             ),
         ] {
             let e = match parameter {
-                "max_lags" => super::from_json::<super::AdfInputDto>(body, "input").map(|_| ()),
-                "averaging_window" => {
-                    super::from_json::<super::SpectralResidualInputDto>(body, "input").map(|_| ())
+                "max_lags" => {
+                    super::from_json::<super::AdfInputDto>(body, Arg::Request("input")).map(|_| ())
                 }
-                _ => super::from_json::<super::PeltInputDto>(body, "input").map(|_| ()),
+                "averaging_window" => {
+                    super::from_json::<super::SpectralResidualInputDto>(body, Arg::Request("input"))
+                        .map(|_| ())
+                }
+                _ => {
+                    super::from_json::<super::PeltInputDto>(body, Arg::Request("input")).map(|_| ())
+                }
             }
             .expect_err("a fraction is not a count");
             assert_eq!(
@@ -4137,8 +4156,11 @@ mod binding_contract_tests {
         let ten = [1.0, 3.0, 2.0, 5.0, 4.0, 6.0, 5.0, 8.0, 7.0, 9.0];
         let adf = |max_lags: serde_json::Value| {
             super::adf_dto(
-                super::from_json(json!({ "data": ten, "max_lags": max_lags }), "input")
-                    .expect("a whole number reads"),
+                super::from_json(
+                    json!({ "data": ten, "max_lags": max_lags }),
+                    Arg::Request("input"),
+                )
+                .expect("a whole number reads"),
             )
         };
         for got in [-1.0, 4.0] {
@@ -4167,7 +4189,7 @@ mod binding_contract_tests {
         let e = super::pelt_dto(
             super::from_json(
                 json!({ "data": [1.0, 2.0], "min_segment_len": -1 }),
-                "input",
+                Arg::Request("input"),
             )
             .expect("a whole number reads"),
         )
@@ -4192,7 +4214,7 @@ mod binding_contract_tests {
     fn cusum_in(data: &[f64], target: f64, sigma: f64) -> super::CusumInputDto {
         super::from_json(
             json!({ "data": data, "target": target, "sigma": sigma }),
-            "input",
+            Arg::Request("input"),
         )
         .expect("valid cusum input")
     }
@@ -4200,7 +4222,7 @@ mod binding_contract_tests {
     fn ewma_in(data: &[f64], target: f64, sigma: f64) -> super::EwmaInputDto {
         super::from_json(
             json!({ "data": data, "target": target, "sigma": sigma }),
-            "input",
+            Arg::Request("input"),
         )
         .expect("valid ewma input")
     }
@@ -4254,9 +4276,11 @@ mod binding_contract_tests {
 
     #[test]
     fn cusum_refuses_empty_data_and_invalid_parameters() {
-        let empty: super::CusumInputDto =
-            super::from_json(json!({ "data": [], "target": 1.0, "sigma": 1.0 }), "input")
-                .expect("parses");
+        let empty: super::CusumInputDto = super::from_json(
+            json!({ "data": [], "target": 1.0, "sigma": 1.0 }),
+            Arg::Request("input"),
+        )
+        .expect("parses");
         let e = super::cusum_dto(empty).expect_err("empty");
         assert_eq!(
             (e.code, e.parameter.as_deref()),
@@ -4265,7 +4289,7 @@ mod binding_contract_tests {
 
         let bad: super::CusumInputDto = super::from_json(
             json!({ "data": [1.0], "target": 1.0, "sigma": 0.0 }),
-            "input",
+            Arg::Request("input"),
         )
         .expect("parses");
         let e = super::cusum_dto(bad).expect_err("sigma must be > 0");
@@ -4288,9 +4312,12 @@ mod binding_contract_tests {
             }
             body
         };
-        let cusum =
-            |options| super::cusum_dto(super::from_json(request(options), "input").unwrap());
-        let ewma = |options| super::ewma_dto(super::from_json(request(options), "input").unwrap());
+        let cusum = |options| {
+            super::cusum_dto(super::from_json(request(options), Arg::Request("input")).unwrap())
+        };
+        let ewma = |options| {
+            super::ewma_dto(super::from_json(request(options), Arg::Request("input")).unwrap())
+        };
 
         let c = cusum(json!({ "after_signal": "restart" })).expect("a chart");
         assert_eq!(c.signal_indices, [13, 17]);
@@ -4354,9 +4381,11 @@ mod binding_contract_tests {
 
     #[test]
     fn ewma_refuses_empty_data_and_a_lambda_outside_zero_to_one() {
-        let empty: super::EwmaInputDto =
-            super::from_json(json!({ "data": [], "target": 1.0, "sigma": 1.0 }), "input")
-                .expect("parses");
+        let empty: super::EwmaInputDto = super::from_json(
+            json!({ "data": [], "target": 1.0, "sigma": 1.0 }),
+            Arg::Request("input"),
+        )
+        .expect("parses");
         let e = super::ewma_dto(empty).expect_err("empty");
         assert_eq!(
             (e.code, e.parameter.as_deref()),
@@ -4366,7 +4395,7 @@ mod binding_contract_tests {
         for lambda in [0.0, 1.5] {
             let bad: super::EwmaInputDto = super::from_json(
                 json!({ "data": [1.0, 2.0], "target": 1.0, "sigma": 1.0, "lambda": lambda }),
-                "input",
+                Arg::Request("input"),
             )
             .expect("parses");
             let e = super::ewma_dto(bad).expect_err("lambda out of range");

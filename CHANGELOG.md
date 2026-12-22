@@ -8,6 +8,13 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Changed
+
+- WebAssembly refusals name one place one way, whatever the reason: a field of an `input` or `options` object by its own
+  name (`data`, `sigma`), a place in another argument from that argument (`reference.mean`, `limits.cl`) -- the names
+  the C ABI's request gives them. A NaN in an `input` was `input.data`, and a value of the wrong type in `reference`,
+  `limits` or `observation` was named without the argument.
+
 ## [0.38.0] - 2026-12-21
 
 The .NET client is `UAnalytics` 0.32.0.

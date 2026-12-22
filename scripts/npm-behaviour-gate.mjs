@@ -279,6 +279,15 @@ ok(nullCell && nullCell.code === 'malformed_input' && nullCell.index === 1 && nu
 const fractionM = refusal(() => m.hotelling_phase_ii([[1, 2]], { ...h1.estimates, m: 9.5 }))
 ok(fractionM && fractionM.code === 'malformed_input' && fractionM.parameter === 'reference.m',
   `fractional m: ${fractionM ? fractionM.code + ' ' + fractionM.parameter : 'no error'}`)
+// The same place has the same name whichever reason refuses it.
+for (const [value, code] of [[NaN, 'value_not_finite'], [null, 'malformed_input']]) {
+  const inInput = refusal(() => m.adf_test({ data: [1, value, 3] }))
+  ok(inInput && inInput.code === code && inInput.parameter === 'data' && inInput.index === 1,
+    `adf_test data[1] ${value}: ${inInput ? inInput.code + ' ' + inInput.parameter : 'no error'}`)
+  const inReference = refusal(() => m.hotelling_phase_ii([[1, 2]], { ...h1.estimates, mean: [1, value] }))
+  ok(inReference && inReference.code === code && inReference.parameter === 'reference.mean' && inReference.index === 1,
+    `reference.mean[1] ${value}: ${inReference ? inReference.code + ' ' + inReference.parameter : 'no error'}`)
+}
 const flatColumn = refusal(() => m.hotelling_phase_i([[1, 5], [2, 5], [3, 5], [4, 5], [5, 5]]))
 ok(flatColumn && flatColumn.code === 'degenerate_data', `constant column: ${flatColumn ? flatColumn.code : 'no error'}`)
 

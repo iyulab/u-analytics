@@ -115,7 +115,7 @@ fn parse_request<T: serde::de::DeserializeOwned>(
             // down; there is no argument name to prefix. Text that is not
             // JSON, and a failure at the root (a missing field), have none.
             let site = (e.inner().is_data() && e.path().iter().next().is_some())
-                .then(|| crate::wire::failure_site("", e.path()));
+                .then(|| crate::wire::failure_site(crate::wire::Arg::Request(""), e.path()));
             Err(refuse(format!("Invalid JSON: {e}"), site))
         }
     }
