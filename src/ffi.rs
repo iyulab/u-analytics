@@ -1198,6 +1198,21 @@ wire_export!(
 );
 
 wire_export!(
+    /// Kaplan-Meier survival curve: `{failure_times, suspension_times?,
+    /// confidence?, until?}` → `{failures, suspensions, confidence, points,
+    /// median, median_interval, restricted_mean}`; suspensions are
+    /// right-censored units, `until` the end of the restricted mean.
+    uanalytics_kaplan_meier,
+    crate::wire::survival::KaplanMeierRequestDto,
+    |r| crate::wire::survival::kaplan_meier_dto(
+        &r.failure_times,
+        &r.suspension_times,
+        r.confidence,
+        r.until
+    )
+);
+
+wire_export!(
     /// Reliability metrics of a Weibull: `{shape, scale, times?, fractions_failed?}`
     /// → `{mtbf, reliability[], hazard_rate[], b_life[]}` aligned with the inputs.
     uanalytics_weibull_reliability,
@@ -2447,6 +2462,29 @@ mod tests {
         assert_eq!(
             (b["code"].as_str(), b["parameter"].as_str()),
             (Some("degenerate_data"), Some("measurements"))
+        );
+    }
+
+    #[test]
+    fn kaplan_meier_round_trips() {
+        let (code, b) = call(
+            uanalytics_kaplan_meier,
+            r#"{"failure_times": [1, 2], "suspension_times": [2, 4], "until": 3}"#,
+        );
+        assert_eq!(code, 0, "{b}");
+        // The unit suspended at 2 was still at risk when the other failed.
+        assert_eq!(b["points"][1]["at_risk"].as_u64(), Some(3));
+        assert_eq!(b["points"][1]["survival"].as_f64(), Some(0.5));
+        assert_eq!(b["median"].as_f64(), Some(2.0));
+        assert!(b["median_interval"]["upper"].is_null(), "{b}");
+        assert_eq!(b["restricted_mean"]["mean"].as_f64(), Some(2.25));
+        let (code, b) = call(
+            uanalytics_kaplan_meier,
+            r#"{"failure_times": [], "suspension_times": [4], "until": 5}"#,
+        );
+        assert_eq!(
+            (code, b["parameter"].as_str(), b["max"].as_f64()),
+            (-3, Some("until"), Some(4.0))
         );
     }
 

@@ -16,7 +16,9 @@
   settings (`toleranceFraction`, `sigmaMultiple`)
 - **Reliability**: Weibull fitting by maximum likelihood (`WeibullMle`) and median-rank
   regression (`WeibullMrr`); `WeibullReliability` — MTBF, R(t), h(t) and B-lives, with
-  confidence intervals when given an MLE fit (`WeibullReliability(fit, …)`) or its `Covariance`
+  confidence intervals when given an MLE fit (`WeibullReliability(fit, …)`) or its `Covariance`;
+  `KaplanMeier` — the survival curve of the same times with no distribution assumed: median,
+  mean up to a chosen time, and their intervals
 - **Non-normal capability**: `BoxCoxCapability`, and `SigmaToPpm` / `PpmToSigma` on the
   1.5σ-shift convention
 - **Event-time trend**: whether one unit's events (failures of a repairable system,

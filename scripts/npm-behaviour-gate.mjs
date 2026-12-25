@@ -138,6 +138,15 @@ let rowErr = null
 try { m.kruskal_wallis_test([[1, 2, 3], [2, 3, null]]) } catch (err) { rowErr = err }
 ok(rowErr && rowErr.code === 'malformed_input' && rowErr.index === 2 && rowErr.parameter === 'groups[1]',
   `kruskal_wallis_test null row: ${rowErr ? rowErr.code + '@' + rowErr.index : 'no error'}`)
+const km = m.kaplan_meier([1, 2], [2, 4], { until: 3 })
+ok(km.points[1].at_risk === 3 && km.points[1].survival === 0.5, 'a failure is counted before a suspension at its time')
+ok(km.median === 2 && km.median_interval.upper === null, 'a median limit the curve does not reach is null')
+ok(km.restricted_mean.mean === 2.25, 'the restricted mean is the area under the curve')
+const kmNone = m.kaplan_meier([], [4])
+ok(kmNone.points.length === 0 && kmNone.median === null && kmNone.restricted_mean.interval === null, 'nothing failed: absent values are null')
+const kmPast = refusal(() => m.kaplan_meier([1], [4], { until: 5 }))
+ok(kmPast?.code === 'parameter_out_of_range' && kmPast.parameter === 'until' && kmPast.max === 4, 'until past the longest time names the largest it may be')
+
 const anova = m.one_way_anova([[1, 2, 3], [2, 3, 4], [5, 6, 7]])
 ok(anova.df_between === 2 && anova.df_within === 6 && anova.f_statistic === 13, `anova ${JSON.stringify(anova)}`)
 

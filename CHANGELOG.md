@@ -16,6 +16,10 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 - `laney_p_standard_from_items(items)`, on every surface (C ABI `uanalytics_laney_p_standard_from_items`, .NET
   `LaneyPStandardFromItems`): the `p_bar` and `phi` of a fixed set of items that is inspected again and again, from how
   often each one failed -- the standard `laney_p_chart` takes for later rounds, from fewer rounds than its moving ranges need.
+- `survival` module with the Kaplan-Meier estimator, on every surface (`kaplan_meier`, C ABI `uanalytics_kaplan_meier`,
+  .NET `KaplanMeier`): from failure times and the times of units that had not failed yet, the survival curve with
+  Greenwood intervals, the median (absent when the curve stays above one half) and the mean up to a chosen time, each
+  with its interval. It takes the times the Weibull fits take, also when nothing failed, and assumes no distribution.
 
 ### Changed
 

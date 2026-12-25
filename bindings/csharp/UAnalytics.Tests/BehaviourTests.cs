@@ -81,6 +81,20 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void Kaplan_meier_answers_with_units_still_running()
+    {
+        var r = _client.KaplanMeier([1, 2], [2, 4], until: 3);
+        Assert.Equal([0.75, 0.5], r.Points.Select(p => p.Survival));
+        Assert.Equal(3, r.Points[1].AtRisk);
+        Assert.Equal(2, r.Median);
+        Assert.Null(r.MedianInterval.Upper);
+        Assert.Equal(2.25, r.RestrictedMean.Mean);
+        Assert.Null(_client.KaplanMeier([], [4]).Median);
+        var e = Assert.Throws<AnalyticsException>(() => _client.KaplanMeier([1], [4], until: 5));
+        Assert.Equal(("parameter_out_of_range", "until"), (e.ErrorCode, e.Parameter));
+    }
+
+    [Fact]
     public void Survivors_lengthen_the_weibull_scale()
     {
         double[] failures = [55, 187, 216, 240, 244, 335];

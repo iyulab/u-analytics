@@ -144,6 +144,7 @@ public class RequestContractTests
         ["GageRRAnova"] = c => c.GageRRAnova(Gage(), tolerance: 10),
         ["WeibullMle"] = c => c.WeibullMle(Positive, [95.0, 95.0, 100.0], 0.9, WeibullIntervalMethod.LikelihoodRatio, [0.1]),
         ["WeibullMle(Wald)"] = c => c.WeibullMle(Positive, [95.0, 95.0, 100.0], 0.9, WeibullIntervalMethod.Wald),
+        ["KaplanMeier"] = c => c.KaplanMeier(Positive, [95.0, 100.0], 0.9, 50),
         ["WeibullMrr"] = c => c.WeibullMrr(Positive, [95.0, 100.0]),
         ["WeibullReliability"] = c => c.WeibullReliability(2, 100, [50, 100], [0.1], [[0.04, 0.1], [0.1, 25]], 0.9),
         ["BoxCoxCapability"] = c => c.BoxCoxCapability(Positive, 120, 5, (-2, 2)),

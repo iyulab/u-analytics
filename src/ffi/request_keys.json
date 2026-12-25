@@ -368,6 +368,14 @@
         "data": {}
       }
     },
+    "uanalytics_kaplan_meier": {
+      "properties": {
+        "confidence": {},
+        "failure_times": {},
+        "suspension_times": {},
+        "until": {}
+      }
+    },
     "uanalytics_kde": {
       "properties": {
         "bandwidth": {},

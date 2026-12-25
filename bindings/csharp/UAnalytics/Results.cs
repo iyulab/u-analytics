@@ -423,6 +423,37 @@ public sealed record WeibullIntervals(double Confidence, WeibullIntervalMethod M
 /// <summary>Weibull median-rank-regression fit.</summary>
 public sealed record WeibullMrrResult(double Shape, double Scale, double RSquared);
 
+/// <summary>The Kaplan-Meier survival curve of right-censored times.</summary>
+/// <param name="Failures">How many units failed.</param>
+/// <param name="Suspensions">How many units were suspended.</param>
+/// <param name="Confidence">The level of every interval.</param>
+/// <param name="Points">The steps of the curve, one per distinct failure time: 1 before the
+/// first, constant between two. Empty when nothing failed.</param>
+/// <param name="Median">The first time the curve is at or below one half; <c>null</c> when it
+/// stays above.</param>
+/// <param name="MedianInterval">Limits of the median (Brookmeyer-Crowley).</param>
+/// <param name="RestrictedMean">The mean of the times cut at an end.</param>
+public sealed record KaplanMeierResult(int Failures, int Suspensions, double Confidence,
+    IReadOnlyList<SurvivalPoint> Points, double? Median, MedianInterval MedianInterval, RestrictedMean RestrictedMean);
+
+/// <summary>A step of a survival curve: one distinct failure time.</summary>
+/// <param name="Time">The failure time.</param>
+/// <param name="AtRisk">Units still watched just before it.</param>
+/// <param name="Failures">Units that failed at it.</param>
+/// <param name="Survival">Estimated share of units that last longer.</param>
+/// <param name="StdError">Greenwood's standard error; <c>null</c> where the curve has reached 0.</param>
+/// <param name="Interval">Pointwise limits of the curve; <c>null</c> where it has reached 0.</param>
+public sealed record SurvivalPoint(double Time, int AtRisk, int Failures, double Survival, double? StdError,
+    ConfidenceInterval? Interval);
+
+/// <summary>Limits of a median survival time; <c>null</c> where that limit of the curve does not
+/// get down to one half — no <see cref="Upper"/>: the data puts no bound on it.</summary>
+public sealed record MedianInterval(double? Lower, double? Upper);
+
+/// <summary>The mean of the times cut at <see cref="Until"/>: the area under the curve up to there.
+/// <see cref="StdError"/> and <see cref="Interval"/> are <c>null</c> when nothing failed by then.</summary>
+public sealed record RestrictedMean(double Until, double Mean, double? StdError, ConfidenceInterval? Interval);
+
 /// <summary>
 /// Reliability metrics of a Weibull. <see cref="Reliability"/> and <see cref="HazardRate"/> are
 /// aligned with the requested times, <see cref="BLife"/> with the requested fractions failed.

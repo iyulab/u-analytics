@@ -447,6 +447,24 @@ public sealed class AnalyticsClient : IDisposable
             ("suspension_times", suspensionTimes is null ? null : Request.Nums("suspension_times", suspensionTimes)));
 
     /// <summary>
+    /// The Kaplan-Meier survival curve: the share of units that last longer than each time, no
+    /// distribution assumed. <paramref name="suspensionTimes"/> are right-censored units — still
+    /// running, or removed unfailed, at that time; all times are finite and &gt;= 0, and one list
+    /// may be empty. A failure and a suspension at the same time: the failure is counted first.
+    /// Every interval is at <paramref name="confidence"/> (default 0.95).
+    /// <paramref name="until"/> is the end of <see cref="KaplanMeierResult.RestrictedMean"/>
+    /// (default: the longest time given); past the longest time it is refused unless every unit
+    /// had failed by then. To compare groups, give them the same <paramref name="until"/>.
+    /// </summary>
+    public KaplanMeierResult KaplanMeier(double[] failureTimes, double[]? suspensionTimes = null, double? confidence = null,
+        double? until = null)
+        => Call(NativeInterop.uanalytics_kaplan_meier, AnalyticsJson.Default.KaplanMeierResult,
+            ("failure_times", Request.Nums("failure_times", failureTimes)),
+            ("suspension_times", suspensionTimes is null ? null : Request.Nums("suspension_times", suspensionTimes)),
+            ("confidence", Request.Num("confidence", confidence)),
+            ("until", Request.Num("until", until)));
+
+    /// <summary>
     /// Reliability metrics of a Weibull: <c>mtbf</c>, and arrays aligned with the inputs —
     /// <c>reliability</c> and <c>hazard_rate</c> at each of <paramref name="times"/>,
     /// <c>b_life</c> at each of <paramref name="fractionsFailed"/> (0.1 is B10; the time to

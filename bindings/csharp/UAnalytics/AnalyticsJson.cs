@@ -40,6 +40,7 @@ namespace UAnalytics;
 [JsonSerializable(typeof(GageRRAnovaResult))]
 [JsonSerializable(typeof(WeibullMleResult))]
 [JsonSerializable(typeof(WeibullMrrResult))]
+[JsonSerializable(typeof(KaplanMeierResult))]
 [JsonSerializable(typeof(WeibullReliabilityResult))]
 [JsonSerializable(typeof(TrendTestResult))]
 [JsonSerializable(typeof(PowerLawFitResult))]

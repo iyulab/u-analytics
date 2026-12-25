@@ -4344,6 +4344,64 @@
       }
     },
     {
+      "id": "kaplan_meier",
+      "summary": "The Kaplan-Meier survival curve of right-censored times: its steps with Greenwood intervals, the median and the restricted mean with theirs.",
+      "input": {
+        "schema": "schemas/wasm.schema.json#/$defs/kaplan_meier.input",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "output": {
+        "schema": "schemas/wasm.schema.json#/$defs/kaplan_meier.output",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "contract_test": "src/wasm.rs::engine_card_tests::every_export_is_a_card_operation_with_its_arguments",
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "effects": {
+        "filesystem": "none",
+        "network": "none",
+        "clock": "none",
+        "randomness": "none"
+      },
+      "determinism": {
+        "kind": "deterministic",
+        "test": "src/wasm.rs::engine_card_tests::the_crate_reads_no_clock_and_no_randomness"
+      },
+      "validation": {
+        "status": "partial",
+        "checks": [
+          {
+            "claim": "The curve and its log-log limits equal the reference, including a failure and a suspension at the same time.",
+            "reference_kind": "reference_implementation",
+            "reference": "SciPy 1.17.1, scipy.stats.ecdf of CensoredData with confidence_interval(method='log-log')",
+            "method": "compares every step of the 6-MP group of Freireich et al. (1963) and of a seeded sample of 50 with the reference's",
+            "tolerance": "1e-9 (relative above 1, absolute below)",
+            "test": "src/survival.rs::tests::matches_reference_software"
+          },
+          {
+            "claim": "The numbers at risk, the standard errors and the median with its limits equal the reference.",
+            "reference_kind": "reference_implementation",
+            "reference": "statsmodels 0.15.0, SurvfuncRight",
+            "method": "compares both samples with the reference's",
+            "tolerance": "counts and times exact; standard errors 1e-9",
+            "test": "src/survival.rs::tests::matches_reference_software"
+          }
+        ],
+        "limits": [
+          "Checked against the references above for the cases that test lists; other data are not compared.",
+          "The restricted mean and its standard error are compared with their definition computed in exact fractions, not with another package.",
+          "The coverage of the intervals is not simulated; with few failures it is approximate."
+        ]
+      },
+      "performance": {
+        "status": "none"
+      }
+    },
+    {
       "id": "weibull_reliability",
       "summary": "Reliability of a Weibull distribution: MTBF, and at given times the reliability R(t) and hazard rate h(t), and for given fractions failed the B-life.",
       "input": {

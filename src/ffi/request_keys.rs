@@ -476,6 +476,11 @@ pub(super) fn entry_points() -> Vec<(&'static str, Entry, Value)> {
             json!({ "measurements": gage() }),
         ),
         ep(
+            "uanalytics_kaplan_meier",
+            uanalytics_kaplan_meier,
+            json!({ "failure_times": positive() }),
+        ),
+        ep(
             "uanalytics_weibull_mle",
             uanalytics_weibull_mle,
             json!({ "failure_times": positive() }),

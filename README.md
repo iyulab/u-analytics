@@ -16,6 +16,7 @@ hypothesis testing for industrial quality engineering.
 | `spc` | Control charts (X̄-R, X̄-S, I-MR, P, NP, C, U, Laney P'/U', G, T) with selectable run tests (`RuleSet`; Shewhart/Western Electric/Nelson sets), subgroups n=2..=25 |
 | `capability` | Process capability indices (Cp, Cpk, Pp, Ppk, Cpm), sigma level, and Box-Cox non-normal capability |
 | `weibull` | Weibull parameter estimation (MLE, MRR) and reliability analysis (R(t), MTBF, B-life) |
+| `survival` | Kaplan-Meier survival curve of right-censored times — median, restricted mean and their intervals |
 | `point_process` | Event-time trend of one unit (a repairable system's failures, a service's incidents): Laplace and MIL-HDBK-189 tests against a constant rate, power-law process (Crow-AMSAA) fit |
 | `counter` | Increments of a cumulative counter (a meter's register, an hour meter, a production or byte counter), each classified — normal, declared reset or replacement, wrap through a known modulus, or unexplained — and summed over intervals |
 | `detection` | Change-point detection (CUSUM, EWMA, PELT) and one-shot anomaly scoring by spectral residual saliency (Ren et al. 2019) |
@@ -218,6 +219,35 @@ let ra = ReliabilityAnalysis::from_mle(&fit);
 println!("R(200h) = {:.1}%", ra.reliability(200.0) * 100.0);
 println!("MTBF = {:.0}h", ra.mtbf());
 println!("B10 life = {:.0}h", ra.b_life(0.10).unwrap());
+```
+
+### Survival Curve — no distribution assumed
+
+`kaplan_meier` takes the same data — times to an event, and the times so far of
+the units it has not happened to yet — and estimates the share that lasts longer
+than each time (Kaplan & Meier 1958) without choosing a shape: the curve to judge
+a Weibull fit against, and the answer when the fit is poor. The times need not be
+machine lives; the time to answer a request or close a ticket, with the ones still
+open as suspensions, is the same data.
+
+- **Ties**: a failure and a suspension at the same time — the failure is counted
+  first, so the suspended unit was still at risk
+- **Intervals**: Greenwood's variance, on `ln(−ln S)` for the curve (inside (0, 1),
+  pointwise) and Brookmeyer–Crowley for the median
+- **Median**: `None` when the curve never gets down to one half
+- **Restricted mean**: the mean of the times cut at a chosen end, the area under the
+  curve. Compare groups at the same end; past the longest time watched it is refused
+  while some units had not failed by then
+
+```rust
+use u_analytics::survival::kaplan_meier;
+
+let failed = [55.0, 187.0, 216.0, 240.0];
+let still_running = [200.0, 300.0, 300.0];
+let curve = kaplan_meier(&failed, &still_running, 0.95).unwrap();
+assert_eq!(curve.quantile(0.5), Some(240.0));
+let mean = curve.restricted_mean(300.0).unwrap();
+println!("median 240 h; {:.0} h of the first 300 on average, ± {:.0}", mean.mean, mean.std_error.unwrap());
 ```
 
 ### Event-Time Trend — is a unit failing more often?
@@ -1075,6 +1105,32 @@ weibull_reliability({ shape, scale, times?: number[], fractions_failed?: number[
   // symmetric positive definite → invalid_option (parameter "covariance")
 ```
 
+The survival curve of the same times with no distribution assumed (Kaplan–Meier):
+
+```ts
+kaplan_meier(failure_times, suspension_times?, { confidence?, until? }?):
+  { failures, suspensions, confidence,
+    points: { time, at_risk, failures, survival, std_error: number | null,
+              interval: { lower, upper } | null }[],
+    median: number | null, median_interval: { lower: number | null, upper: number | null },
+    restricted_mean: { until, mean, std_error: number | null, interval: { lower, upper } | null } }
+  // times finite and >= 0; either list may be empty, not both ([] failures → the curve stays 1)
+  // points: one per distinct failure time; 1 before the first, constant between two. A failure
+  //   and a suspension at the same time: the failure is counted first
+  // std_error / interval: Greenwood, on ln(−ln S); null where the curve has reached 0
+  // median: null when the curve never gets down to 0.5; an upper limit of null: no bound
+  // restricted_mean: the mean of min(time, until) -- give groups the same until to compare them.
+  //   until defaults to the longest time given; past it → parameter_out_of_range (max), unless
+  //   every unit had failed by then. std_error / interval null when nothing failed by until
+```
+
+```js
+const { kaplan_meier } = require("@iyulab/u-analytics");
+// Days to close a ticket, and the days so far of three still open.
+const r = kaplan_meier([1, 2, 2, 5, 9], [3, 8, 12], { until: 10 });
+if (r.median !== 5 || r.restricted_mean.mean > 10) throw new Error("unexpected");
+```
+
 The B10 life of a fleet with units still running, and how sure it is:
 
 ```js
@@ -1675,7 +1731,8 @@ The reliability and non-normal capability functions take the WASM argument as th
 request (`uanalytics_boxcox_capability`, `uanalytics_weibull_reliability`), wrap a
 scalar as `{ "sigma": s }` / `{ "ppm": p }` → `{ "value": … }` (`uanalytics_sigma_to_ppm`,
 `uanalytics_ppm_to_sigma`), and take `{ "failure_times": [...] }` for the fits
-(`uanalytics_weibull_mle`, `uanalytics_weibull_mrr`); the responses are the WASM ones.
+(`uanalytics_weibull_mle`, `uanalytics_weibull_mrr`); `uanalytics_kaplan_meier` takes
+`{failure_times, suspension_times?, confidence?, until?}`. The responses are the WASM ones.
 
 The hypothesis tests take their WASM arguments as one object and return the WASM
 results — `uanalytics_one_sample_t_test` `{data, mu0}`, `uanalytics_two_sample_t_test` /
@@ -1722,6 +1779,7 @@ in the CHANGELOG entry that changes it.
 - Montgomery, D.C. (2019). *Introduction to Statistical Quality Control*, 8th ed.
 - Nelson, L.S. (1984). "The Shewhart Control Chart -- Tests for Special Causes"
 - Abernethy, R.B. (2006). *The New Weibull Handbook*, 5th ed.
+- Kaplan, E.L. & Meier, P. (1958). Nonparametric estimation from incomplete observations. *JASA*, 53(282), 457–481.
 - Page, E.S. (1954). "Continuous Inspection Schemes", *Biometrika*
 - Roberts, S.W. (1959). "Control Chart Tests Based on Geometric Moving Averages"
 - Laney, D.B. (2002). "Improved Control Charts for Attributes", *Quality Engineering* 14(4), 531–537

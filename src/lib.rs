@@ -12,6 +12,7 @@
 //! - [`spc`] — Control charts (X̄-R, X̄-S, I-MR, P, NP, C, U) with run rules
 //! - [`capability`] — Process capability indices (Cp, Cpk, Pp, Ppk, Cpm)
 //! - [`weibull`] — Weibull parameter estimation (MLE, MRR) and reliability analysis
+//! - [`survival`] — Kaplan-Meier survival curve of right-censored times: median, restricted mean and their intervals
 //! - [`detection`] — Change-point detection (CUSUM, EWMA, PELT)
 //! - [`smoothing`] — Time series smoothing (SES, Holt, Holt-Winters)
 //! - [`seasonality`] — Periodogram and dominant-period estimation (AutoPeriod)
@@ -53,6 +54,7 @@ pub mod regression;
 pub mod seasonality;
 pub mod smoothing;
 pub mod spc;
+pub mod survival;
 pub mod testing;
 pub mod tolerance;
 pub mod weibull;

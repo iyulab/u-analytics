@@ -56,6 +56,7 @@ use crate::wire::{
         attributes_options, deviation_dto, group_rows, standardized_dto, standardized_p_dto,
         standardized_u_dto, variables_options, AttributesOptions, VariablesOptions,
     },
+    survival::kaplan_meier_dto,
     tolerance::{tolerance_factor_value, tolerance_interval_dto},
     type1_gage::type1_gage_study_dto,
     Whole,
@@ -2611,6 +2612,67 @@ pub fn weibull_mrr(
     to_js(&weibull_mrr_dto(&times, &suspensions).map_err(js_err)?)
 }
 
+/// The Kaplan-Meier survival curve of failure times and the times of units
+/// that had not failed yet (`suspension_times`, right-censored), each finite
+/// and `>= 0`: no distribution is assumed. `{ failures, suspensions,
+/// confidence, points, median, median_interval, restricted_mean }`.
+///
+/// `points` are the steps of the curve, one per distinct failure time. A
+/// failure and a suspension at the same time: the failure is counted first.
+/// `failure_times` may be empty when there are suspensions: the curve stays 1.
+///
+/// `options.confidence` (in (0, 1), default 0.95) is the level of the
+/// intervals; `options.until` the end of `restricted_mean` (default: the
+/// longest time given).
+#[wasm_bindgen(unchecked_return_type = "KaplanMeierDto")]
+pub fn kaplan_meier(
+    #[wasm_bindgen(unchecked_param_type = "number[] | Float64Array")] failure_times: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "number[] | Float64Array | null")]
+    suspension_times: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "KaplanMeierOptions | null")] options: Option<
+        JsValue,
+    >,
+) -> Result<JsValue, JsValue> {
+    let times = read_numbers(&failure_times, "failure_times").map_err(js_err)?;
+    let suspensions = match suspension_times {
+        Some(s) if !s.is_undefined() && !s.is_null() => {
+            read_numbers(&s, "suspension_times").map_err(js_err)?
+        }
+        _ => Vec::new(),
+    };
+    let options = match options {
+        Some(o) if !o.is_undefined() && !o.is_null() => {
+            from_js::<KaplanMeierOptions>(o, Arg::Request("options"))?
+        }
+        _ => KaplanMeierOptions::default(),
+    };
+    to_js(
+        &kaplan_meier_dto(&times, &suspensions, options.confidence, options.until)
+            .map_err(js_err)?,
+    )
+}
+
+/// The optional third argument of [`kaplan_meier`].
+#[derive(serde::Deserialize, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct KaplanMeierOptions {
+    #[serde(default)]
+    confidence: Option<f64>,
+    #[serde(default)]
+    until: Option<f64>,
+}
+
+#[wasm_bindgen(typescript_custom_section)]
+const KAPLAN_MEIER_OPTIONS_TS: &'static str = r#"
+export interface KaplanMeierOptions {
+    /** Confidence level of every interval, in (0, 1). Omitted or `null`: 0.95. */
+    confidence?: number | null;
+    /** End of `restricted_mean`, > 0; at most the longest time given unless every unit had failed by then. Omitted or `null`: the longest time given. */
+    until?: number | null;
+}
+"#;
+
 /// Reliability metrics of a Weibull: `{ shape, scale, times?, fractions_failed? }`
 /// → `{ mtbf, reliability, hazard_rate, b_life }`, the arrays aligned with
 /// `times` (R(t), h(t)) and `fractions_failed` (B-life; `0.1` is B10, and the
@@ -5111,6 +5173,15 @@ mod engine_card_tests {
             "weibull_mrr",
             vec![arg("failure_times", numbers()), suspensions()],
             s.of::<reliability::WeibullMrrDto>(),
+        );
+        s.op(
+            "kaplan_meier",
+            vec![
+                arg("failure_times", numbers()),
+                suspensions(),
+                optional("options", s.of::<Option<KaplanMeierOptions>>()),
+            ],
+            s.of::<crate::wire::survival::KaplanMeierDto>(),
         );
         s.op(
             "weibull_reliability",

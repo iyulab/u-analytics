@@ -2061,6 +2061,79 @@
       ],
       "type": "object"
     },
+    "KaplanMeierDto": {
+      "description": "The Kaplan-Meier estimate.",
+      "properties": {
+        "confidence": {
+          "description": "The level of every interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "failures": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "median": {
+          "description": "`null` when the curve does not get down to one half.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "median_interval": {
+          "$ref": "#/$defs/MedianIntervalDto"
+        },
+        "points": {
+          "description": "The curve: 1 before the first point, constant between points.",
+          "items": {
+            "$ref": "#/$defs/SurvivalPointDto"
+          },
+          "type": "array"
+        },
+        "restricted_mean": {
+          "$ref": "#/$defs/RestrictedMeanDto"
+        },
+        "suspensions": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failures",
+        "suspensions",
+        "confidence",
+        "points",
+        "median_interval",
+        "restricted_mean"
+      ],
+      "type": "object"
+    },
+    "KaplanMeierOptions": {
+      "additionalProperties": false,
+      "description": "The optional third argument of [`kaplan_meier`].",
+      "properties": {
+        "confidence": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "until": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "KdeDto": {
       "properties": {
         "bandwidth": {
@@ -2374,6 +2447,26 @@
         "kendall_tau",
         "sen_slope"
       ],
+      "type": "object"
+    },
+    "MedianIntervalDto": {
+      "description": "Limits of the median, each `null` when its limit of the curve does not\nget down to one half.",
+      "properties": {
+        "lower": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "MultiPeltInputDto": {
@@ -3242,6 +3335,42 @@
       },
       "type": "object"
     },
+    "RestrictedMeanDto": {
+      "description": "The mean of the times cut at `until`: the area under the curve.",
+      "properties": {
+        "interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IntervalDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mean": {
+          "format": "double",
+          "type": "number"
+        },
+        "std_error": {
+          "description": "`null` when nothing failed by `until`, as is `interval`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "until": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "until",
+        "mean"
+      ],
+      "type": "object"
+    },
     "SeasonalityDto": {
       "properties": {
         "acf_threshold": {
@@ -3979,6 +4108,58 @@
       "required": [
         "data",
         "period"
+      ],
+      "type": "object"
+    },
+    "SurvivalPointDto": {
+      "description": "One step of the curve: a distinct failure time.",
+      "properties": {
+        "at_risk": {
+          "description": "Units still watched just before `time`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failures": {
+          "description": "Units that failed at `time`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IntervalDto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pointwise; `null` where the curve has reached 0."
+        },
+        "std_error": {
+          "description": "Greenwood's; `null` where the curve has reached 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "survival": {
+          "description": "Estimated share of units that last longer than `time`.",
+          "format": "double",
+          "type": "number"
+        },
+        "time": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time",
+        "at_risk",
+        "failures",
+        "survival"
       ],
       "type": "object"
     },
@@ -5539,6 +5720,46 @@
     },
     "jarque_bera_test.output": {
       "$ref": "#/$defs/TestResultDto"
+    },
+    "kaplan_meier.input": {
+      "additionalProperties": false,
+      "description": "The arguments of kaplan_meier(failure_times, suspension_times, options), by name; the WebAssembly function takes them in that order.",
+      "properties": {
+        "failure_times": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KaplanMeierOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suspension_times": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "failure_times"
+      ],
+      "type": "object"
+    },
+    "kaplan_meier.output": {
+      "$ref": "#/$defs/KaplanMeierDto"
     },
     "kde.input": {
       "additionalProperties": false,

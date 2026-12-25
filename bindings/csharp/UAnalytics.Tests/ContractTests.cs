@@ -119,6 +119,8 @@ public class ContractTests
         ["GageRRAnova"] = c => Out(c.GageRRAnova(Gage()), AnalyticsJson.Default.GageRRAnovaResult),
         ["WeibullMle"] = c => Out(c.WeibullMle(Positive), AnalyticsJson.Default.WeibullMleResult),
         ["WeibullMle(likelihood ratio)"] = c => Out(c.WeibullMle(Positive, [95.0, 100.0], 0.9, WeibullIntervalMethod.LikelihoodRatio, [0.1, 0.5]), AnalyticsJson.Default.WeibullMleResult),
+        ["KaplanMeier"] = c => Out(c.KaplanMeier(Positive), AnalyticsJson.Default.KaplanMeierResult),
+        ["KaplanMeier(nothing failed)"] = c => Out(c.KaplanMeier([], [95.0, 100.0], 0.9, 50), AnalyticsJson.Default.KaplanMeierResult),
         ["WeibullMrr"] = c => Out(c.WeibullMrr(Positive), AnalyticsJson.Default.WeibullMrrResult),
         ["WeibullMrr(suspensions)"] = c => Out(c.WeibullMrr(Positive, [95.0, 100.0]), AnalyticsJson.Default.WeibullMrrResult),
         ["WeibullReliability"] = c => Out(c.WeibullReliability(2, 100, [50, 100], [0.1]), AnalyticsJson.Default.WeibullReliabilityResult),
