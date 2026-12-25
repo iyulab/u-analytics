@@ -40,8 +40,23 @@
 //! approximate (the estimate is itself uncertain); fix the spread from an
 //! earlier study with `GroupStandard::Known` when one exists.
 //!
+//! # Overdispersion in the attributes charts
+//!
+//! The binomial (or Poisson) standard error shrinks as the sample grows, so
+//! with large samples the ordinary wander of a process from one sample to the
+//! next is beyond the limits of [`standardized_p_chart`] and
+//! [`standardized_u_chart`]. [`DispersionFactor`] is Laney's remedy for a chart
+//! with a centre per group: one factor φ scales every standard error. It is one
+//! number for all groups -- the centres differ, the excess variation is taken
+//! to be the process's -- and its estimate, `MR-bar / d2` of the standardized
+//! values, uses only the ranges between successive samples *of the same
+//! group*, for the reason given above. Fix it from an earlier study with
+//! [`DispersionFactor::Known`] to judge later samples.
+//!
 //! # References
 //!
+//! - Laney, D.B. (2002). "Improved control charts for attributes", *Quality
+//!   Engineering* 14(4), 531-537.
 //! - Bothe, D.R. (1989). "A powerful new control chart for job shop
 //!   manufacturers", *Quality Progress* 22(12).
 //! - Wheeler, D.J. (1991). *Short Run SPC*. SPC Press.
@@ -75,6 +90,29 @@ pub enum GroupStandard<'a> {
     Estimated,
 }
 
+/// The factor φ an attributes short-run chart scales its standard errors by,
+/// shared by all groups.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DispersionFactor {
+    /// Known: 1 for the plain binomial or Poisson standard error (the
+    /// default), or the φ of an earlier study (finite, ≥ 0).
+    Known(f64),
+    /// Estimated as `MR-bar / d2` of the standardized values, over the moving
+    /// ranges between successive samples of the same group. Needs at least two
+    /// such ranges.
+    Estimated,
+}
+
+impl Default for DispersionFactor {
+    /// No correction: φ = 1.
+    fn default() -> Self {
+        Self::Known(1.0)
+    }
+}
+
+/// Fewest within-group moving ranges φ is estimated from.
+const MIN_DISPERSION_RANGES: usize = 2;
+
 /// Why a short-run chart could not be built.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShortRunError {
@@ -106,7 +144,7 @@ pub enum ShortRunError {
     /// A known spread, proportion, rate or sigma outside its domain.
     InvalidStandard {
         /// The group it belongs to; `None` for the one `sigma` of a deviation
-        /// chart.
+        /// chart and the one `phi` of an attributes chart.
         group: Option<usize>,
         /// The domain error, naming the parameter and what it has to satisfy.
         error: ControlChartError,
@@ -128,11 +166,11 @@ pub enum ShortRunError {
         /// How many there are.
         got: usize,
     },
-    /// A group whose spread (or centre) the data cannot give: the successive
-    /// values of the group are all equal.
+    /// A spread, centre or dispersion factor the data cannot give: the
+    /// successive values are all equal.
     Degenerate {
-        /// The group.
-        group: usize,
+        /// The group; `None` for the dispersion factor all groups share.
+        group: Option<usize>,
     },
 }
 
@@ -174,9 +212,14 @@ impl fmt::Display for ShortRunError {
                 min,
                 got,
             } => write!(f, "{got} observations, at least {min} are needed"),
-            Self::Degenerate { group } => write!(
+            Self::Degenerate { group: Some(group) } => write!(
                 f,
                 "group {group}: successive values are all equal, so no spread can be estimated"
+            ),
+            Self::Degenerate { group: None } => write!(
+                f,
+                "successive values are all equal within every group, so no dispersion factor can \
+                 be estimated"
             ),
         }
     }
@@ -240,6 +283,9 @@ pub struct ShortRunAttributeChart {
     pub groups: Vec<usize>,
     /// Centre line used for each group (`None` for a group no sample names).
     pub group_centers: Vec<Option<f64>>,
+    /// The dispersion factor every standard error is scaled by: 1 without a
+    /// correction, else the known or estimated [`DispersionFactor`].
+    pub phi: f64,
     /// Points on the original scale (each with its group's centre and limits)
     /// and their standardized value [`AttributeChartPoint::z`].
     pub points: Vec<AttributeChartPoint>,
@@ -318,7 +364,7 @@ fn estimate_spreads(
                 if spread > 0.0 {
                     Ok(Some(spread))
                 } else {
-                    Err(ShortRunError::Degenerate { group: g })
+                    Err(ShortRunError::Degenerate { group: Some(g) })
                 }
             }
         })
@@ -569,11 +615,74 @@ fn resolve_centers(
                 if center > 0.0 {
                     Ok(Some(center))
                 } else {
-                    Err(ShortRunError::Degenerate { group: g })
+                    Err(ShortRunError::Degenerate { group: Some(g) })
                 }
             })
             .collect(),
     }
+}
+
+/// φ of an attributes chart. `rows` are `(value, centre, standard error)`.
+fn resolve_dispersion(
+    dispersion: DispersionFactor,
+    rows: &[(f64, f64, f64)],
+    groups: &[usize],
+    n_groups: usize,
+) -> Result<f64, ShortRunError> {
+    match dispersion {
+        DispersionFactor::Known(phi) if phi.is_finite() && phi >= 0.0 => Ok(phi),
+        DispersionFactor::Known(phi) => Err(ShortRunError::InvalidStandard {
+            group: None,
+            error: ControlChartError::dispersion_standard("phi", phi),
+        }),
+        DispersionFactor::Estimated => {
+            let mut last: Vec<Option<f64>> = vec![None; n_groups];
+            let (mut sum, mut ranges) = (0.0_f64, 0_usize);
+            for (&(value, center, sigma), &g) in rows.iter().zip(groups) {
+                let z = (value - center) / sigma;
+                if let Some(previous) = last[g].replace(z) {
+                    sum += (z - previous).abs();
+                    ranges += 1;
+                }
+            }
+            if ranges < MIN_DISPERSION_RANGES {
+                // Every group's first sample has no range, so the samples
+                // needed are the ranges needed plus one per group in use.
+                return Err(ShortRunError::TooFew {
+                    group: None,
+                    min: rows.len() - ranges + MIN_DISPERSION_RANGES,
+                    got: rows.len(),
+                });
+            }
+            let phi = sum / ranges as f64 / D2[0];
+            if phi > 0.0 {
+                Ok(phi)
+            } else {
+                Err(ShortRunError::Degenerate { group: None })
+            }
+        }
+    }
+}
+
+/// The chart of `(value, centre, standard error)` rows.
+fn attribute_chart(
+    rows: &[(f64, f64, f64)],
+    groups: &[usize],
+    group_centers: Vec<Option<f64>>,
+    dispersion: DispersionFactor,
+) -> Result<ShortRunAttributeChart, ShortRunError> {
+    let phi = resolve_dispersion(dispersion, rows, groups, group_centers.len())?;
+    let points = rows
+        .iter()
+        .enumerate()
+        .map(|(index, &(value, center, sigma))| attribute_point(index, value, center, phi * sigma))
+        .collect();
+    Ok(ShortRunAttributeChart {
+        groups: groups.to_vec(),
+        group_centers,
+        phi,
+        points,
+    })
 }
 
 /// Standardized P chart: each sample's proportion against the proportion
@@ -582,26 +691,30 @@ fn resolve_centers(
 /// `defectives[i]` of `sample_sizes[i]` belong to group `groups[i]`. Centres
 /// are [`GroupStandard::Known`] (each strictly between 0 and 1) or
 /// [`GroupStandard::Estimated`] as the group's total defectives over its total
-/// inspected (at least [`MIN_GROUP_SAMPLES`] samples). Limits on the original
-/// scale are `p̄ᵍ ± 3 σ` (lower clamped at 0), on the `z` scale ±3.
+/// inspected (at least [`MIN_GROUP_SAMPLES`] samples). `dispersion` is the
+/// factor φ every standard error is scaled by ([`DispersionFactor::default`]:
+/// 1, no correction). Limits on the original scale are `p̄ᵍ ± 3 φ σ` (lower
+/// clamped at 0), on the `z` scale ±3.
 ///
 /// # Errors
 ///
 /// [`ShortRunError`] for slices of unequal length, a group index beyond the
 /// centres, a sample the P chart refuses, a known centre outside (0, 1), a
-/// group with too few samples to estimate its centre, or an estimated centre
-/// of 0 or 1.
+/// group with too few samples to estimate its centre, an estimated centre of 0
+/// or 1, a known φ that is negative or not finite, or a φ to be estimated from
+/// fewer than two within-group ranges or from values that never move.
 ///
 /// # Examples
 ///
 /// ```
-/// use u_analytics::spc::{standardized_p_chart, GroupStandard};
+/// use u_analytics::spc::{standardized_p_chart, DispersionFactor, GroupStandard};
 ///
 /// let chart = standardized_p_chart(
 ///     &[10, 25, 9],
 ///     &[100, 50, 100],
 ///     &[0, 1, 0],
 ///     GroupStandard::Known(&[0.1, 0.5]),
+///     DispersionFactor::default(),
 /// )
 /// .expect("three samples");
 /// // 10 of 100 is exactly group 0's proportion.
@@ -613,6 +726,7 @@ pub fn standardized_p_chart(
     sample_sizes: &[u64],
     groups: &[usize],
     centers: GroupStandard<'_>,
+    dispersion: DispersionFactor,
 ) -> Result<ShortRunAttributeChart, ShortRunError> {
     let n_groups = match centers {
         GroupStandard::Known(known) => known.len(),
@@ -653,24 +767,19 @@ pub fn standardized_p_chart(
         .iter()
         .position(|c| matches!(c, Some(c) if *c >= 1.0))
     {
-        return Err(ShortRunError::Degenerate { group });
+        return Err(ShortRunError::Degenerate { group: Some(group) });
     }
-    let points = defectives
+    let rows: Vec<(f64, f64, f64)> = defectives
         .iter()
         .zip(sample_sizes)
         .zip(groups)
-        .enumerate()
-        .map(|(index, ((&d, &n), &g))| {
+        .map(|((&d, &n), &g)| {
             let center = group_centers[g].expect("a named group has a centre");
             let sigma = (center * (1.0 - center) / n as f64).sqrt();
-            attribute_point(index, d as f64 / n as f64, center, sigma)
+            (d as f64 / n as f64, center, sigma)
         })
         .collect();
-    Ok(ShortRunAttributeChart {
-        groups: groups.to_vec(),
-        group_centers,
-        points,
-    })
+    attribute_chart(&rows, groups, group_centers, dispersion)
 }
 
 /// Standardized U chart: each sample's defect rate against the rate of its own
@@ -680,25 +789,27 @@ pub fn standardized_p_chart(
 /// [`GroupStandard::Known`] (each positive) or [`GroupStandard::Estimated`] as
 /// the group's total defects over its total units (at least
 /// [`MIN_GROUP_SAMPLES`] samples). Limits on the original scale are
-/// `ūᵍ ± 3 σ` (lower clamped at 0), on the `z` scale ±3.
+/// `ūᵍ ± 3 φ σ` (lower clamped at 0), on the `z` scale ±3, with `dispersion`
+/// the factor φ as for [`standardized_p_chart`].
 ///
 /// # Errors
 ///
 /// [`ShortRunError`] for slices of unequal length, a group index beyond the
 /// centres, units that are not positive and finite, a known centre that is not
 /// positive and finite, a group with too few samples to estimate its centre,
-/// or an estimated centre of 0.
+/// an estimated centre of 0, or a φ as for [`standardized_p_chart`].
 ///
 /// # Examples
 ///
 /// ```
-/// use u_analytics::spc::{standardized_u_chart, GroupStandard};
+/// use u_analytics::spc::{standardized_u_chart, DispersionFactor, GroupStandard};
 ///
 /// let chart = standardized_u_chart(
 ///     &[4, 30],
 ///     &[2.0, 3.0],
 ///     &[0, 1],
 ///     GroupStandard::Known(&[2.0, 10.0]),
+///     DispersionFactor::default(),
 /// )
 /// .expect("two samples");
 /// assert_eq!(chart.points[0].z, Some(0.0));
@@ -709,6 +820,7 @@ pub fn standardized_u_chart(
     units: &[f64],
     groups: &[usize],
     centers: GroupStandard<'_>,
+    dispersion: DispersionFactor,
 ) -> Result<ShortRunAttributeChart, ShortRunError> {
     let n_groups = match centers {
         GroupStandard::Known(known) => known.len(),
@@ -741,22 +853,17 @@ pub fn standardized_u_chart(
         check_rate_standard,
         "u_bar",
     )?;
-    let points = defects
+    let rows: Vec<(f64, f64, f64)> = defects
         .iter()
         .zip(units)
         .zip(groups)
-        .enumerate()
-        .map(|(index, ((&d, &a), &g))| {
+        .map(|((&d, &a), &g)| {
             let center = group_centers[g].expect("a named group has a centre");
             let sigma = (center / a).sqrt();
-            attribute_point(index, d as f64 / a, center, sigma)
+            (d as f64 / a, center, sigma)
         })
         .collect();
-    Ok(ShortRunAttributeChart {
-        groups: groups.to_vec(),
-        group_centers,
-        points,
-    })
+    attribute_chart(&rows, groups, group_centers, dispersion)
 }
 
 #[cfg(test)]
@@ -896,7 +1003,7 @@ mod tests {
             RuleSet::default(),
         )
         .expect_err("group 0 never moves");
-        assert_eq!(e, ShortRunError::Degenerate { group: 0 });
+        assert_eq!(e, ShortRunError::Degenerate { group: Some(0) });
     }
 
     #[test]
@@ -978,6 +1085,7 @@ mod tests {
             &[100, 50, 100, 100],
             &[0, 1, 0, 0],
             GroupStandard::Known(&[0.1, 0.5]),
+            DispersionFactor::default(),
         )
         .expect("chart");
         close(c.points[0].z.expect("z"), 0.0);
@@ -994,6 +1102,7 @@ mod tests {
             &[100, 100, 10, 10],
             &[0, 0, 1, 1],
             GroupStandard::Estimated,
+            DispersionFactor::default(),
         )
         .expect("chart");
         close(e.group_centers[0].expect("c0"), 0.1);
@@ -1005,8 +1114,14 @@ mod tests {
     #[test]
     fn standardized_p_refusals() {
         assert_eq!(
-            standardized_p_chart(&[1], &[10], &[0], GroupStandard::Estimated)
-                .expect_err("one sample"),
+            standardized_p_chart(
+                &[1],
+                &[10],
+                &[0],
+                GroupStandard::Estimated,
+                DispersionFactor::default()
+            )
+            .expect_err("one sample"),
             ShortRunError::TooFew {
                 group: Some(0),
                 min: MIN_GROUP_SAMPLES,
@@ -1014,26 +1129,56 @@ mod tests {
             }
         );
         assert_eq!(
-            standardized_p_chart(&[0, 0], &[10, 10], &[0, 0], GroupStandard::Estimated)
-                .expect_err("no defectives"),
-            ShortRunError::Degenerate { group: 0 }
+            standardized_p_chart(
+                &[0, 0],
+                &[10, 10],
+                &[0, 0],
+                GroupStandard::Estimated,
+                DispersionFactor::default()
+            )
+            .expect_err("no defectives"),
+            ShortRunError::Degenerate { group: Some(0) }
         );
         assert_eq!(
-            standardized_p_chart(&[10, 10], &[10, 10], &[0, 0], GroupStandard::Estimated)
-                .expect_err("all defective"),
-            ShortRunError::Degenerate { group: 0 }
+            standardized_p_chart(
+                &[10, 10],
+                &[10, 10],
+                &[0, 0],
+                GroupStandard::Estimated,
+                DispersionFactor::default()
+            )
+            .expect_err("all defective"),
+            ShortRunError::Degenerate { group: Some(0) }
         );
         assert!(matches!(
-            standardized_p_chart(&[11], &[10], &[0], GroupStandard::Known(&[0.1])),
+            standardized_p_chart(
+                &[11],
+                &[10],
+                &[0],
+                GroupStandard::Known(&[0.1]),
+                DispersionFactor::default()
+            ),
             Err(ShortRunError::Sample { index: 0, .. })
         ));
         assert!(matches!(
-            standardized_p_chart(&[1], &[10], &[0], GroupStandard::Known(&[1.0])),
+            standardized_p_chart(
+                &[1],
+                &[10],
+                &[0],
+                GroupStandard::Known(&[1.0]),
+                DispersionFactor::default()
+            ),
             Err(ShortRunError::InvalidStandard { group: Some(0), .. })
         ));
         assert_eq!(
-            standardized_p_chart(&[1], &[10], &[1], GroupStandard::Known(&[0.1]))
-                .expect_err("group"),
+            standardized_p_chart(
+                &[1],
+                &[10],
+                &[1],
+                GroupStandard::Known(&[0.1]),
+                DispersionFactor::default()
+            )
+            .expect_err("group"),
             ShortRunError::GroupOutOfRange {
                 index: 0,
                 group: 1,
@@ -1050,14 +1195,21 @@ mod tests {
             &[2.0, 3.0],
             &[0, 1],
             GroupStandard::Known(&[2.0, 10.0]),
+            DispersionFactor::default(),
         )
         .expect("chart");
         close(c.points[0].z.expect("z"), 2.0);
         close(c.points[1].z.expect("z"), 0.0);
 
         // Estimated: group 0 has 4/2 units and 8/2 units -> 12/4 = 3.0.
-        let e = standardized_u_chart(&[4, 8], &[2.0, 2.0], &[0, 0], GroupStandard::Estimated)
-            .expect("chart");
+        let e = standardized_u_chart(
+            &[4, 8],
+            &[2.0, 2.0],
+            &[0, 0],
+            GroupStandard::Estimated,
+            DispersionFactor::default(),
+        )
+        .expect("chart");
         close(e.group_centers[0].expect("c0"), 3.0);
         close(
             e.points[0].z.expect("z"),
@@ -1068,17 +1220,35 @@ mod tests {
     #[test]
     fn standardized_u_refusals() {
         assert!(matches!(
-            standardized_u_chart(&[1], &[0.0], &[0], GroupStandard::Known(&[1.0])),
+            standardized_u_chart(
+                &[1],
+                &[0.0],
+                &[0],
+                GroupStandard::Known(&[1.0]),
+                DispersionFactor::default()
+            ),
             Err(ShortRunError::Sample { index: 0, .. })
         ));
         assert!(matches!(
-            standardized_u_chart(&[1], &[1.0], &[0], GroupStandard::Known(&[0.0])),
+            standardized_u_chart(
+                &[1],
+                &[1.0],
+                &[0],
+                GroupStandard::Known(&[0.0]),
+                DispersionFactor::default()
+            ),
             Err(ShortRunError::InvalidStandard { group: Some(0), .. })
         ));
         assert_eq!(
-            standardized_u_chart(&[0, 0], &[1.0, 1.0], &[0, 0], GroupStandard::Estimated)
-                .expect_err("no defects"),
-            ShortRunError::Degenerate { group: 0 }
+            standardized_u_chart(
+                &[0, 0],
+                &[1.0, 1.0],
+                &[0, 0],
+                GroupStandard::Estimated,
+                DispersionFactor::default()
+            )
+            .expect_err("no defects"),
+            ShortRunError::Degenerate { group: Some(0) }
         );
     }
 
@@ -1087,7 +1257,14 @@ mod tests {
         // One group's standardized P points are the P chart's own z.
         let d = [3_u64, 5, 2, 4, 6];
         let n = [100_u64, 120, 80, 100, 110];
-        let ours = standardized_p_chart(&d, &n, &[0; 5], GroupStandard::Estimated).expect("chart");
+        let ours = standardized_p_chart(
+            &d,
+            &n,
+            &[0; 5],
+            GroupStandard::Estimated,
+            DispersionFactor::default(),
+        )
+        .expect("chart");
         let mut theirs = super::super::attributes::PChart::new();
         for (&d, &n) in d.iter().zip(&n) {
             theirs.add_sample(d, n).expect("sample");
@@ -1238,6 +1415,7 @@ mod tests {
             &[100, 200, 150, 100],
             &[0, 1, 0, 1],
             GroupStandard::Known(&[0.05, 0.10]),
+            DispersionFactor::default(),
         )
         .expect("chart");
         let z = [1.376494, 0.471405, 0.561951, 0.666667];
@@ -1245,5 +1423,152 @@ mod tests {
             close6(p.z.expect("every sample has a z"), z);
         }
         assert!(c.is_in_control());
+    }
+
+    /// 200 samples of 2500 from four groups at 0.3, 0.4, 0.6 and 0.7, each
+    /// sample's own proportion a normal draw of sd 0.03 about its group's.
+    /// Nothing shifts.
+    fn wandering_groups() -> (Vec<u64>, Vec<u64>, Vec<usize>) {
+        let mut state = 1_u64;
+        let mut uniform = || {
+            state = state * 48_271 % 2_147_483_647;
+            state as f64 / 2_147_483_647.0
+        };
+        let (mut d, mut g) = (Vec::new(), Vec::new());
+        for i in 0..200 {
+            let normal =
+                (-2.0 * uniform().ln()).sqrt() * (2.0 * std::f64::consts::PI * uniform()).cos();
+            let p = [0.3, 0.4, 0.6, 0.7][i % 4] + 0.03 * normal;
+            d.push((2500.0 * p).round() as u64);
+            g.push(i % 4);
+        }
+        (d, vec![2500; 200], g)
+    }
+
+    fn beyond(c: &ShortRunAttributeChart) -> usize {
+        c.points.iter().filter(|p| p.out_of_control).count()
+    }
+
+    #[test]
+    fn estimated_dispersion_covers_the_wander_between_samples() {
+        let (d, n, g) = wandering_groups();
+        let plain = standardized_p_chart(
+            &d,
+            &n,
+            &g,
+            GroupStandard::Estimated,
+            DispersionFactor::default(),
+        )
+        .expect("chart");
+        assert_eq!(plain.phi, 1.0);
+        assert_eq!(beyond(&plain), 68);
+        let c = standardized_p_chart(
+            &d,
+            &n,
+            &g,
+            GroupStandard::Estimated,
+            DispersionFactor::Estimated,
+        )
+        .expect("chart");
+        // sqrt(1 + 0.03^2 n / (p (1 - p))) is about 3.2-3.4 for these groups.
+        assert!((2.7..3.9).contains(&c.phi), "phi {}", c.phi);
+        assert_eq!(beyond(&c), 1);
+        for (a, b) in c.points.iter().zip(&plain.points) {
+            close(a.z.expect("z"), b.z.expect("z") / c.phi);
+            close(a.ucl - a.cl, (b.ucl - b.cl) * c.phi);
+        }
+
+        // Phase II: the same centres and phi give the same chart.
+        let centers: Vec<f64> = c.group_centers.iter().map(|c| c.expect("used")).collect();
+        let later = standardized_p_chart(
+            &d[..3],
+            &n[..3],
+            &g[..3],
+            GroupStandard::Known(&centers),
+            DispersionFactor::Known(c.phi),
+        )
+        .expect("phase II");
+        assert_eq!(later.phi, c.phi);
+        assert_eq!(later.points[2].z, c.points[2].z);
+        // A sample 0.15 above its group is seen through the corrected limits.
+        let shifted = standardized_p_chart(
+            &[1125],
+            &[2500],
+            &[0],
+            GroupStandard::Known(&centers),
+            DispersionFactor::Known(c.phi),
+        )
+        .expect("phase II");
+        assert_eq!(beyond(&shifted), 1);
+    }
+
+    #[test]
+    fn dispersion_ranges_stay_within_a_group() {
+        // Known centres; z of group 0: 0, 2, 0; of group 1: 5, 6. Within-group
+        // ranges 2, 2, 1; the ranges across groups (5, 3, ...) are not used.
+        let c = standardized_u_chart(
+            &[100, 150, 120, 160, 100],
+            &[1.0; 5],
+            &[0, 1, 0, 1, 0],
+            GroupStandard::Known(&[100.0, 100.0]),
+            DispersionFactor::Estimated,
+        )
+        .expect("chart");
+        close(c.phi, (2.0 + 2.0 + 1.0) / 3.0 / D2[0]);
+    }
+
+    #[test]
+    fn one_group_with_estimated_dispersion_is_the_laney_chart() {
+        let samples = [(3_u64, 100_u64), (15, 120), (2, 80), (24, 100), (6, 110)];
+        let (d, n): (Vec<u64>, Vec<u64>) = samples.iter().copied().unzip();
+        let ours = standardized_p_chart(
+            &d,
+            &n,
+            &[0; 5],
+            GroupStandard::Estimated,
+            DispersionFactor::Estimated,
+        )
+        .expect("chart");
+        let laney = super::super::attributes::laney_p_chart(&samples, None).expect("chart");
+        // The Laney chart rounds d2 to 1.128.
+        close(ours.phi * D2[0], laney.phi * 1.128);
+    }
+
+    #[test]
+    fn dispersion_refusals() {
+        let known = GroupStandard::Known(&[0.1, 0.2]);
+        for phi in [-1.0, f64::NAN, f64::INFINITY] {
+            assert!(matches!(
+                standardized_p_chart(&[1], &[10], &[0], known, DispersionFactor::Known(phi)),
+                Err(ShortRunError::InvalidStandard { group: None, .. })
+            ));
+        }
+        // Two groups of two and one: one range, two are needed.
+        assert_eq!(
+            standardized_p_chart(
+                &[1, 2, 2],
+                &[10, 10, 10],
+                &[0, 1, 0],
+                known,
+                DispersionFactor::Estimated
+            )
+            .expect_err("one range"),
+            ShortRunError::TooFew {
+                group: None,
+                min: 4,
+                got: 3
+            }
+        );
+        assert_eq!(
+            standardized_p_chart(
+                &[1, 2, 1, 2],
+                &[10; 4],
+                &[0, 1, 0, 1],
+                known,
+                DispersionFactor::Estimated
+            )
+            .expect_err("nothing moves"),
+            ShortRunError::Degenerate { group: None }
+        );
     }
 }

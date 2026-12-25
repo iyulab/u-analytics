@@ -208,17 +208,25 @@ public sealed record PChartResult(double PBar, IReadOnlyList<AttributeChartPoint
 /// <summary>
 /// Short-run attributes chart (standardized P or U): each point against the centre of its own
 /// group. <see cref="Groups"/> holds the group of each sample; <see cref="GroupCenters"/> the centre
-/// line used for each group (<c>null</c> for a group no sample names). Every point carries its
+/// line used for each group (<c>null</c> for a group no sample names); <see cref="Phi"/> the factor
+/// every standard error is scaled by (1 without a correction). Every point carries its
 /// own group's <c>Cl</c> and limits, and <c>Z</c> on the scale where every limit is ±3.
 /// </summary>
 public sealed record ShortRunAttributeChartResult(
     IReadOnlyList<int> Groups,
     IReadOnlyList<double?> GroupCenters,
+    double Phi,
     IReadOnlyList<AttributeChartPoint> Points,
     bool InControl);
 
 /// <summary>Laney P′ chart. <see cref="PBar"/> and <see cref="Phi"/> are the values used.</summary>
 public sealed record LaneyPChartResult(double PBar, double Phi, IReadOnlyList<AttributeChartPoint> Points);
+
+/// <summary>
+/// The Laney P′ standard of a fixed set of items: <see cref="PBar"/> and <see cref="Phi"/> are the
+/// <c>pBar</c> and <c>phi</c> of <see cref="AnalyticsClient.LaneyPChart"/> for later rounds of the set.
+/// </summary>
+public sealed record LaneyPStandardResult(double PBar, double Phi);
 
 /// <summary>A chart with one set of limits for every point: NP and C charts.</summary>
 public sealed record FixedLimitChartResult(

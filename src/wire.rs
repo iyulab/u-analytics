@@ -933,6 +933,17 @@ impl WireError {
                     .with("got", Detail::Num(*got as f64))
             }
             ChartInputError::Standard(error) => Self::chart(label, None, error),
+            ChartInputError::TooFewInspections { index, min, got } => Self::new(
+                code::INSUFFICIENT_DATA,
+                Some(*index),
+                format!("{label}: {error}"),
+            )
+            .about(label.to_string())
+            .with("min", Detail::Num(*min as f64))
+            .with("got", Detail::Num(*got as f64)),
+            ChartInputError::NoVariation => {
+                Self::degenerate_data(format!("{label}: {error}")).about(label.to_string())
+            }
         }
     }
 }
@@ -1280,6 +1291,26 @@ pub(crate) fn laney_p_dto(
         p_bar: chart.p_bar,
         phi: chart.phi,
         points: laney_point_dtos(&chart.points),
+    })
+}
+
+/// A Phase I standard for [`laney_p_dto`]: its two fields are that chart's
+/// options.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+pub(crate) struct LaneyPStandardDto {
+    pub(crate) p_bar: f64,
+    pub(crate) phi: f64,
+}
+
+pub(crate) fn laney_p_standard_dto(items: &[(u64, u64)]) -> Result<LaneyPStandardDto, WireError> {
+    let standard = crate::spc::laney_p_standard_from_items(items)
+        .map_err(|e| WireError::chart_input("items", &e))?;
+    Ok(LaneyPStandardDto {
+        p_bar: standard.center,
+        phi: standard.phi,
     })
 }
 
@@ -7221,8 +7252,8 @@ pub(crate) mod short_run {
     use super::*;
     use crate::spc::{
         deviation_chart, standardized_chart, standardized_p_chart, standardized_u_chart,
-        GroupStandard, RuleSet, ShortRunAttributeChart, ShortRunChart, ShortRunError,
-        ShortRunScale,
+        DispersionFactor, GroupStandard, RuleSet, ShortRunAttributeChart, ShortRunChart,
+        ShortRunError, ShortRunScale,
     };
 
     /// A variables short-run chart: an individuals-and-moving-range chart of
@@ -7269,6 +7300,9 @@ pub(crate) mod short_run {
         /// The centre line used for each group; `null` for a group no sample
         /// names.
         pub(crate) group_centers: Vec<Option<f64>>,
+        /// The factor every standard error is scaled by: 1 unless `phi` was
+        /// given or estimated.
+        pub(crate) phi: f64,
         /// Each with its own group's centre and limits, and `z`, the point on
         /// the scale where every limit is +/-3.
         pub(crate) points: Vec<AttributeChartPointDto>,
@@ -7383,16 +7417,50 @@ pub(crate) mod short_run {
         })
     }
 
-    /// The options of an attributes short-run chart: `{ centers? }`.
+    /// The names `phi` takes besides a number.
+    pub(crate) const PHI_NAMES: &[(&str, DispersionFactor)] =
+        &[("estimate", DispersionFactor::Estimated)];
+
+    /// The `phi` of an attributes short-run chart: a number, `"estimate"`, or
+    /// absent/`null` for no correction.
+    pub(crate) fn dispersion(
+        phi: Option<&serde_json::Value>,
+    ) -> Result<DispersionFactor, WireError> {
+        match phi {
+            None | Some(serde_json::Value::Null) => Ok(DispersionFactor::default()),
+            Some(serde_json::Value::String(name)) => super::named("phi", name, PHI_NAMES),
+            Some(value) => value.as_f64().map(DispersionFactor::Known).ok_or_else(|| {
+                WireError::new(
+                    code::MALFORMED_INPUT,
+                    None,
+                    format!("phi: expected a number or \"estimate\", got {value}"),
+                )
+                .about("phi")
+            }),
+        }
+    }
+
+    /// What an attributes short-run chart reads from its `options`.
+    #[cfg(feature = "wasm")]
+    #[derive(Debug, Default, PartialEq)]
+    pub(crate) struct AttributesOptions {
+        pub(crate) centers: Option<Vec<f64>>,
+        pub(crate) dispersion: DispersionFactor,
+    }
+
+    /// The options of an attributes short-run chart: `{ centers?, phi? }`.
     #[cfg(feature = "wasm")]
     pub(crate) fn attributes_options(
         options: Option<serde_json::Value>,
-    ) -> Result<Option<Vec<f64>>, WireError> {
+    ) -> Result<AttributesOptions, WireError> {
         let Some(value) = options.filter(|v| !v.is_null()) else {
-            return Ok(None);
+            return Ok(AttributesOptions::default());
         };
-        check_option_keys(&value, &["centers"])?;
-        numbers_option(Some(&value), "centers")
+        check_option_keys(&value, &["centers", "phi"])?;
+        Ok(AttributesOptions {
+            centers: numbers_option(Some(&value), "centers")?,
+            dispersion: dispersion(value.get("phi"))?,
+        })
     }
 
     /// A short-run refusal as the wire reports it. `rows` names the argument
@@ -7439,7 +7507,10 @@ pub(crate) mod short_run {
                         exclusive_max,
                         ..
                     } => {
-                        let name = if parameter == "sigma" { "sigma" } else { known };
+                        let name = match parameter {
+                            "sigma" | "phi" => parameter,
+                            _ => known,
+                        };
                         let mut e = WireError::out_of_range(
                             name,
                             Bound::from_pair(min, exclusive_min),
@@ -7460,7 +7531,7 @@ pub(crate) mod short_run {
                 e
             }
             ShortRunError::Degenerate { group } => {
-                let mut e = WireError::new(code::DEGENERATE_DATA, Some(group), message);
+                let mut e = WireError::new(code::DEGENERATE_DATA, group, message);
                 e.parameter = Some(rows.into());
                 e
             }
@@ -7494,6 +7565,7 @@ pub(crate) mod short_run {
         ShortRunAttributeChartDto {
             groups: chart.groups,
             group_centers: chart.group_centers,
+            phi: chart.phi,
             points: attribute_point_dtos(&chart.points),
             in_control,
         }
@@ -7543,13 +7615,14 @@ pub(crate) mod short_run {
         samples: &[(u64, u64)],
         groups: &[usize],
         centers: Option<&[f64]>,
+        dispersion: DispersionFactor,
     ) -> Result<ShortRunAttributeChartDto, WireError> {
         if let Some(centers) = centers {
             non_empty(centers, "centers")?;
         }
         let (defectives, sizes): (Vec<u64>, Vec<u64>) = samples.iter().copied().unzip();
         let centers = centers.map_or(GroupStandard::Estimated, GroupStandard::Known);
-        standardized_p_chart(&defectives, &sizes, groups, centers)
+        standardized_p_chart(&defectives, &sizes, groups, centers, dispersion)
             .map(attribute_dto)
             .map_err(|e| refusal(e, "samples", "centers"))
     }
@@ -7560,13 +7633,14 @@ pub(crate) mod short_run {
         samples: &[(u64, f64)],
         groups: &[usize],
         centers: Option<&[f64]>,
+        dispersion: DispersionFactor,
     ) -> Result<ShortRunAttributeChartDto, WireError> {
         if let Some(centers) = centers {
             non_empty(centers, "centers")?;
         }
         let (defects, units): (Vec<u64>, Vec<f64>) = samples.iter().copied().unzip();
         let centers = centers.map_or(GroupStandard::Estimated, GroupStandard::Known);
-        standardized_u_chart(&defects, &units, groups, centers)
+        standardized_u_chart(&defects, &units, groups, centers, dispersion)
             .map(attribute_dto)
             .map_err(|e| refusal(e, "samples", "centers"))
     }
@@ -7634,15 +7708,22 @@ pub(crate) mod short_run {
                 &[(10, 100), (25, 50), (20, 100)],
                 &[0, 1, 0],
                 Some(&[0.1, 0.5]),
+                DispersionFactor::default(),
             )
             .unwrap();
+            assert_eq!(p.phi, 1.0);
             assert_eq!(p.group_centers, vec![Some(0.1), Some(0.5)]);
             assert_eq!(p.points[0].z, Some(0.0));
             assert!(p.points[2].out_of_control);
             assert!(!p.in_control);
 
-            let u =
-                standardized_u_dto(&[(4, 2.0), (30, 3.0)], &[0, 1], Some(&[2.0, 10.0])).unwrap();
+            let u = standardized_u_dto(
+                &[(4, 2.0), (30, 3.0)],
+                &[0, 1],
+                Some(&[2.0, 10.0]),
+                DispersionFactor::default(),
+            )
+            .unwrap();
             assert_eq!(u.points[1].z, Some(0.0));
             assert!(u.in_control);
         }
@@ -7680,17 +7761,45 @@ pub(crate) mod short_run {
             )
             .unwrap_err();
             assert_eq!(site(&e), ("degenerate_data", Some("values"), Some(0)));
-            let e = standardized_p_dto(&[(1, 10)], &[0], Some(&[1.0])).unwrap_err();
+            let e = standardized_p_dto(&[(1, 10)], &[0], Some(&[1.0]), DispersionFactor::default())
+                .unwrap_err();
             assert_eq!(
                 site(&e),
                 ("parameter_out_of_range", Some("centers"), Some(0))
             );
-            let e = standardized_p_dto(&[(11, 10), (1, 10)], &[0, 0], None).unwrap_err();
+            let e = standardized_p_dto(
+                &[(11, 10), (1, 10)],
+                &[0, 0],
+                None,
+                DispersionFactor::default(),
+            )
+            .unwrap_err();
             assert_eq!(site(&e), ("defectives_exceed_sample", None, Some(0)));
-            let e = standardized_u_dto(&[(1, 0.0)], &[0], Some(&[1.0])).unwrap_err();
+            let e =
+                standardized_u_dto(&[(1, 0.0)], &[0], Some(&[1.0]), DispersionFactor::default())
+                    .unwrap_err();
             assert_eq!(site(&e), ("units_not_positive", None, Some(0)));
-            let e = standardized_u_dto(&[(0, 1.0), (0, 1.0)], &[0, 0], None).unwrap_err();
+            let e = standardized_u_dto(
+                &[(0, 1.0), (0, 1.0)],
+                &[0, 0],
+                None,
+                DispersionFactor::default(),
+            )
+            .unwrap_err();
             assert_eq!(site(&e), ("degenerate_data", Some("samples"), Some(0)));
+            // The dispersion factor is one for the chart: no group as `index`.
+            let estimated = DispersionFactor::Estimated;
+            let e = standardized_p_dto(&[(1, 10), (2, 10)], &[0, 0], None, estimated).unwrap_err();
+            assert_eq!(site(&e), ("insufficient_data", Some("samples"), None));
+            let e = standardized_p_dto(&[(1, 10); 3], &[0; 3], None, estimated).unwrap_err();
+            assert_eq!(site(&e), ("degenerate_data", Some("samples"), None));
+            let negative = DispersionFactor::Known(-0.5);
+            let e = standardized_p_dto(&[(1, 10); 3], &[0; 3], None, negative).unwrap_err();
+            assert_eq!(site(&e), ("parameter_out_of_range", Some("phi"), None));
+            let e = dispersion(Some(&json!("estimated"))).unwrap_err();
+            assert_eq!(site(&e), ("unknown_option", Some("phi"), None));
+            let e = dispersion(Some(&json!([1]))).unwrap_err();
+            assert_eq!(site(&e), ("malformed_input", Some("phi"), None));
         }
 
         #[cfg(feature = "wasm")]
@@ -7718,10 +7827,23 @@ pub(crate) mod short_run {
             let e = variables_options(Some(json!([1])), "sigma").err().unwrap();
             assert_eq!(site(&e), ("malformed_input", Some("options"), None));
             assert_eq!(
-                attributes_options(Some(json!({ "centers": [0.1] }))).unwrap(),
-                Some(vec![0.1])
+                attributes_options(Some(json!({ "centers": [0.1], "phi": 1.5 }))).unwrap(),
+                AttributesOptions {
+                    centers: Some(vec![0.1]),
+                    dispersion: DispersionFactor::Known(1.5),
+                }
             );
-            assert_eq!(attributes_options(Some(json!(null))).unwrap(), None);
+            assert_eq!(
+                attributes_options(Some(json!({ "phi": "estimate" }))).unwrap(),
+                AttributesOptions {
+                    centers: None,
+                    dispersion: DispersionFactor::Estimated,
+                }
+            );
+            assert_eq!(
+                attributes_options(Some(json!(null))).unwrap(),
+                AttributesOptions::default()
+            );
             let e = attributes_options(Some(json!({ "rules": "nelson" })))
                 .err()
                 .unwrap();

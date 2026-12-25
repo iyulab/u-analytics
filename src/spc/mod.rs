@@ -49,9 +49,9 @@ mod short_run;
 mod variables;
 
 pub use attributes::{
-    g_chart, laney_p_chart, laney_u_chart, t_chart, AttributeChartPoint, CChart, GChart,
-    GChartPoint, LaneyAttributePoint, LaneyPChart, LaneyStandard, LaneyUChart, NPChart, PChart,
-    TChart, TChartPoint, UChart,
+    g_chart, laney_p_chart, laney_p_standard_from_items, laney_u_chart, t_chart,
+    AttributeChartPoint, CChart, GChart, GChartPoint, LaneyAttributePoint, LaneyPChart,
+    LaneyStandard, LaneyUChart, NPChart, PChart, TChart, TChartPoint, UChart,
 };
 pub use chart::{
     ChartInputError, ChartPoint, ControlChart, ControlChartError, ControlLimits, Violation,
@@ -59,8 +59,8 @@ pub use chart::{
 };
 pub use rules::{NelsonRules, RuleSet, RunRule, WesternElectricRules};
 pub use short_run::{
-    deviation_chart, standardized_chart, standardized_p_chart, standardized_u_chart, GroupStandard,
-    ShortRunAttributeChart, ShortRunChart, ShortRunError, ShortRunScale, MIN_GROUP_OBSERVATIONS,
-    MIN_GROUP_SAMPLES,
+    deviation_chart, standardized_chart, standardized_p_chart, standardized_u_chart,
+    DispersionFactor, GroupStandard, ShortRunAttributeChart, ShortRunChart, ShortRunError,
+    ShortRunScale, MIN_GROUP_OBSERVATIONS, MIN_GROUP_SAMPLES,
 };
 pub use variables::{range_chart_factors, IndividualMRChart, XBarRChart, XBarSChart};

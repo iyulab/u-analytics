@@ -8,7 +8,22 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Added
+
+- The short-run P and U charts correct for overdispersion, on every surface: `phi: "estimate"` (`DispersionFactor::Estimated`) scales
+  every standard error by one factor for all groups, estimated from the moving ranges within each group; `phi` as a number
+  is the factor of a Phase I study. The chart reports the `phi` it used. Without `phi` the limits are those of before.
+- `laney_p_standard_from_items(items)`, on every surface (C ABI `uanalytics_laney_p_standard_from_items`, .NET
+  `LaneyPStandardFromItems`): the `p_bar` and `phi` of a fixed set of items that is inspected again and again, from how
+  often each one failed -- the standard `laney_p_chart` takes for later rounds, from fewer rounds than its moving ranges need.
+
 ### Changed
+
+- **Breaking (Rust):** `standardized_p_chart` and `standardized_u_chart` take a `DispersionFactor` as their last argument
+  (`DispersionFactor::default()` for the chart of before); `ShortRunAttributeChart` has a `phi` field;
+  `ShortRunError::Degenerate { group }` is an `Option`, `None` for the shared factor; `ChartInputError` has the variants
+  `TooFewInspections` and `NoVariation`.
+- **Breaking (.NET):** `ShortRunAttributeChartResult` has a `Phi` property before `Points`.
 
 - WebAssembly refusals name one place one way, whatever the reason: a field of an `input` or `options` object by its own
   name (`data`, `sigma`), a place in another argument from that argument (`reference.mean`, `limits.cl`) -- the names

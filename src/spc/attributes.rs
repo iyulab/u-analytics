@@ -135,6 +135,16 @@ pub(super) fn check_rate_standard(
 /// Monitors the fraction of defective items in samples that may have
 /// different sizes. Control limits vary per subgroup when sample sizes differ.
 ///
+/// # When it applies
+///
+/// Each sample is a new draw of items from the process. When the *same* items
+/// are inspected again each time, how hard each item is does not vary between
+/// samples, the proportion varies less than a binomial one, and these limits
+/// are too wide to see a change: use [`laney_p_chart`] with the standard
+/// [`laney_p_standard_from_items`] gives. When the process itself wanders
+/// between samples, large samples put ordinary points beyond these limits: use
+/// [`laney_p_chart`] and let it estimate φ.
+///
 /// # Formulas
 ///
 /// - CL = p-bar = total_defectives / total_inspected
@@ -644,6 +654,10 @@ pub struct LaneyAttributePoint {
 /// Both come from the same study: φ scales the standard error about *that*
 /// centre, so re-estimating either one from Phase II data would let a shift
 /// pull the chart toward itself.
+///
+/// [`laney_p_chart`] without a standard estimates both from its samples;
+/// [`laney_p_standard_from_items`] gives them for a fixed set of items that is
+/// inspected again and again.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LaneyStandard {
     /// p̄ for a P′ chart (strictly between 0 and 1), ū for a U′ chart
@@ -819,6 +833,93 @@ pub fn laney_p_chart(
         p_bar,
         phi,
         points: laney_points(&rows, p_bar, phi),
+    })
+}
+
+/// The [`LaneyStandard`] of a fixed set of items inspected again and again, to
+/// chart later rounds of the same set with [`laney_p_chart`].
+///
+/// `items[i]` is `(times found defective, times inspected)` of item `i` over
+/// the Phase I rounds -- the row sums of an items × rounds pass/fail table.
+/// Every item is taken to be inspected in every round, so a round's sample size
+/// is the number of items.
+///
+/// Items that nearly always pass and items that nearly always fail add to the
+/// proportion of a round but hardly to its variation, so that varies less than
+/// a binomial one and φ is below 1. A moving-range φ finds this too, from as
+/// many ranges as there are rounds less one; the per-item results give it from
+/// far fewer rounds.
+///
+/// # Algorithm
+///
+/// With pᵢ = dᵢ / mᵢ over n items and p̄ their mean,
+///
+/// φ² = [ Σ pᵢ(1 − pᵢ) · mᵢ/(mᵢ − 1) / n ] / [ p̄(1 − p̄) ]
+///
+/// The numerator is n times the variance of a round's proportion (each term the
+/// unbiased estimate of one item's variance), the denominator the same for a
+/// binomial sample of n.
+///
+/// # What it does not see
+///
+/// It takes the items to vary independently. A cause that shakes a whole round
+/// together (a different inspector, a warm day) is not in the per-item results;
+/// φ is then too small and false alarms rise. The φ that [`laney_p_chart`]
+/// estimates from the rounds themselves does include it, so one well above this
+/// one is the sign of such a cause, and the one to use.
+///
+/// # Errors
+///
+/// - [`ChartInputError::TooFewSamples`] without items.
+/// - [`ChartInputError::TooFewInspections`] for the first item inspected fewer
+///   than twice.
+/// - [`ChartInputError::Sample`] for the first item found defective more times
+///   than it was inspected.
+/// - [`ChartInputError::NoVariation`] when no item ever changed its result.
+///
+/// # Examples
+///
+/// ```
+/// use u_analytics::spc::{laney_p_chart, laney_p_standard_from_items};
+///
+/// // Six items, ten rounds: how often each one failed.
+/// let items = [(0, 10), (0, 10), (1, 10), (2, 10), (9, 10), (10, 10)];
+/// let standard = laney_p_standard_from_items(&items).unwrap();
+/// assert!(standard.phi < 1.0);
+///
+/// // A later round of the same six items: five failed.
+/// let chart = laney_p_chart(&[(5, 6)], Some(standard)).unwrap();
+/// assert!(chart.points[0].out_of_control);
+/// ```
+pub fn laney_p_standard_from_items(items: &[(u64, u64)]) -> Result<LaneyStandard, ChartInputError> {
+    const MIN_INSPECTIONS: u64 = 2;
+    if items.is_empty() {
+        return Err(ChartInputError::TooFewSamples { got: 0, min: 1 });
+    }
+    let (mut p_sum, mut variance_sum) = (0.0_f64, 0.0_f64);
+    for (index, &(defective, inspections)) in items.iter().enumerate() {
+        if inspections < MIN_INSPECTIONS {
+            return Err(ChartInputError::TooFewInspections {
+                index,
+                got: inspections,
+                min: MIN_INSPECTIONS,
+            });
+        }
+        check_proportion(defective, inspections)
+            .map_err(|error| ChartInputError::Sample { index, error })?;
+        let m = inspections as f64;
+        let p = defective as f64 / m;
+        p_sum += p;
+        variance_sum += p * (1.0 - p) * m / (m - 1.0);
+    }
+    if variance_sum <= 0.0 {
+        return Err(ChartInputError::NoVariation);
+    }
+    let n = items.len() as f64;
+    let center = p_sum / n;
+    Ok(LaneyStandard {
+        center,
+        phi: (variance_sum / n / (center * (1.0 - center))).sqrt(),
     })
 }
 
@@ -1092,6 +1193,80 @@ mod tests {
     use super::*;
 
     // --- P Chart ---
+
+    #[test]
+    fn repeated_items_give_phi_by_the_formula() {
+        // p = 0, 0.2, 0.5, 1 over 5, 5, 10, 5 inspections; p-bar = 0.425.
+        // Unbiased variances: 0, 0.16 * 5/4 = 0.2, 0.25 * 10/9, 0.
+        let s = laney_p_standard_from_items(&[(0, 5), (1, 5), (5, 10), (5, 5)]).expect("standard");
+        assert!((s.center - 0.425).abs() < 1e-15);
+        let expected: f64 = (0.2 + 2.5 / 9.0) / 4.0 / (0.425 * 0.575);
+        assert!((s.phi - expected.sqrt()).abs() < 1e-15);
+        // Items all alike are a binomial sample: phi^2 is m / (m - 1).
+        let s = laney_p_standard_from_items(&[(3, 10); 7]).expect("standard");
+        assert!((s.phi * s.phi - 10.0 / 9.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn repeated_items_phi_is_the_spread_of_the_rounds() {
+        // 60 items, failure probability from near 0 to near 1; the variance of
+        // a round's proportion over many rounds is phi^2 times the binomial one.
+        let mut state = 7_u64;
+        let mut uniform = || {
+            state = state * 48_271 % 2_147_483_647;
+            state as f64 / 2_147_483_647.0
+        };
+        let (n, m) = (60_usize, 4000_usize);
+        let probability = |i: usize| (i as f64 / 59.0).powi(4) * 0.96 + 0.02;
+        let mut failed = vec![0_u64; n];
+        let mut rounds = vec![0_u64; m];
+        for round in rounds.iter_mut() {
+            for (i, f) in failed.iter_mut().enumerate() {
+                if uniform() < probability(i) {
+                    *f += 1;
+                    *round += 1;
+                }
+            }
+        }
+        let items: Vec<(u64, u64)> = failed.iter().map(|&f| (f, m as u64)).collect();
+        let s = laney_p_standard_from_items(&items).expect("standard");
+        let variance = rounds
+            .iter()
+            .map(|&r| (r as f64 / n as f64 - s.center).powi(2))
+            .sum::<f64>()
+            / (m - 1) as f64;
+        let observed = (variance / (s.center * (1.0 - s.center) / n as f64)).sqrt();
+        assert!(s.phi < 0.8, "phi {}", s.phi);
+        assert!(
+            (s.phi / observed - 1.0).abs() < 0.05,
+            "{} {observed}",
+            s.phi
+        );
+    }
+
+    #[test]
+    fn repeated_items_refusals() {
+        assert_eq!(
+            laney_p_standard_from_items(&[]).expect_err("empty"),
+            ChartInputError::TooFewSamples { got: 0, min: 1 }
+        );
+        assert_eq!(
+            laney_p_standard_from_items(&[(1, 5), (0, 1)]).expect_err("once"),
+            ChartInputError::TooFewInspections {
+                index: 1,
+                got: 1,
+                min: 2
+            }
+        );
+        assert!(matches!(
+            laney_p_standard_from_items(&[(1, 5), (6, 5)]),
+            Err(ChartInputError::Sample { index: 1, .. })
+        ));
+        assert_eq!(
+            laney_p_standard_from_items(&[(0, 5), (5, 5)]).expect_err("never changes"),
+            ChartInputError::NoVariation
+        );
+    }
 
     #[test]
     fn test_p_chart_basic() {

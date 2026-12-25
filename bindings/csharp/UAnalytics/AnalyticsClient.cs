@@ -127,6 +127,19 @@ public sealed class AnalyticsClient : IDisposable
             ("phi", Request.Num("phi", phi)));
 
     /// <summary>
+    /// The Laney P' standard of a fixed set of items inspected again and again, to chart later rounds
+    /// of the same set with <see cref="LaneyPChart"/>. The items do not vary between rounds, so a round's
+    /// proportion varies less than a binomial one and <c>phi</c> is below 1. A cause that shakes a
+    /// whole round together is not in it; the <c>phi</c> <see cref="LaneyPChart"/> estimates from the
+    /// rounds is then the larger one, and the one to use.
+    /// </summary>
+    /// <param name="items"><c>[timesDefective, timesInspected]</c> of each item over the Phase I rounds,
+    /// each inspected at least twice.</param>
+    public LaneyPStandardResult LaneyPStandardFromItems(ulong[][] items)
+        => Call(NativeInterop.uanalytics_laney_p_standard_from_items, AnalyticsJson.Default.LaneyPStandardResult,
+            ("items", Request.Counts(items)));
+
+    /// <summary>
     /// NP chart: defectives per subgroup when every subgroup has the same
     /// <paramref name="sampleSize"/>. Returns <c>cl</c>, <c>ucl</c>, <c>lcl</c>,
     /// per-point <c>points</c> and <c>in_control</c>.
@@ -289,10 +302,14 @@ public sealed class AnalyticsClient : IDisposable
     /// <param name="groups">The group of each sample, an index into <paramref name="centers"/> when given.</param>
     /// <param name="centers">The known proportion of each group, strictly between 0 and 1, indexed by
     /// group; <c>null</c>: estimated per group.</param>
-    public ShortRunAttributeChartResult ShortRunPChart(ulong[][] samples, int[] groups, double[]? centers = null)
+    /// <param name="phi">The factor every standard error is scaled by: a number of at least 0 from an
+    /// earlier study, or <see cref="DispersionFactor.Estimated"/> for large samples whose limits are narrower
+    /// than the ordinary wander of the process; <c>null</c>: 1, no correction.</param>
+    public ShortRunAttributeChartResult ShortRunPChart(ulong[][] samples, int[] groups, double[]? centers = null,
+        DispersionFactor? phi = null)
         => Call(NativeInterop.uanalytics_short_run_p_chart, AnalyticsJson.Default.ShortRunAttributeChartResult,
             ("samples", Request.Counts(samples)), ("groups", Request.Whole(groups)),
-            ("centers", Request.OptionalNums("centers", centers)));
+            ("centers", Request.OptionalNums("centers", centers)), ("phi", phi?.ToJson()));
 
     /// <summary>
     /// Standardized U short-run chart: each sample's defect rate against the rate of its own group,
@@ -303,10 +320,14 @@ public sealed class AnalyticsClient : IDisposable
     /// <param name="groups">The group of each sample, an index into <paramref name="centers"/> when given.</param>
     /// <param name="centers">The known rate of each group (greater than 0), indexed by group;
     /// <c>null</c>: estimated per group.</param>
-    public ShortRunAttributeChartResult ShortRunUChart(double[][] samples, int[] groups, double[]? centers = null)
+    /// <param name="phi">The factor every standard error is scaled by: a number of at least 0 from an
+    /// earlier study, or <see cref="DispersionFactor.Estimated"/> for large samples whose limits are narrower
+    /// than the ordinary wander of the process; <c>null</c>: 1, no correction.</param>
+    public ShortRunAttributeChartResult ShortRunUChart(double[][] samples, int[] groups, double[]? centers = null,
+        DispersionFactor? phi = null)
         => Call(NativeInterop.uanalytics_short_run_u_chart, AnalyticsJson.Default.ShortRunAttributeChartResult,
             ("samples", Request.Rows("samples", samples)), ("groups", Request.Whole(groups)),
-            ("centers", Request.OptionalNums("centers", centers)));
+            ("centers", Request.OptionalNums("centers", centers)), ("phi", phi?.ToJson()));
 
     /// <summary>
     /// Applies the run tests to a series against one set of limits -- the engine the charts

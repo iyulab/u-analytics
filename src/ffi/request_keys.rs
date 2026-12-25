@@ -421,6 +421,11 @@ pub(super) fn entry_points() -> Vec<(&'static str, Entry, Value)> {
             json!({ "samples": [[3, 50], [5, 50], [2, 40], [4, 50]] }),
         ),
         ep(
+            "uanalytics_laney_p_standard_from_items",
+            uanalytics_laney_p_standard_from_items,
+            json!({ "items": [[0, 10], [2, 10], [9, 10]] }),
+        ),
+        ep(
             "uanalytics_np_chart",
             uanalytics_np_chart,
             json!({ "defectives": [2, 3, 1, 4], "sample_size": 50 }),

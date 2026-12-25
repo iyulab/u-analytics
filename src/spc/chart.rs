@@ -362,6 +362,18 @@ pub enum ChartInputError {
     /// A known (Phase I) parameter given with the samples is invalid
     /// ([`ControlChartError::InvalidStandard`]).
     Standard(ControlChartError),
+    /// An item inspected fewer times than its variance needs.
+    TooFewInspections {
+        /// Zero-based position of the item in the input slice.
+        index: usize,
+        /// Inspections given.
+        got: u64,
+        /// Inspections required.
+        min: u64,
+    },
+    /// Every item gave the same result each time, so there is no variation to
+    /// estimate a dispersion factor from.
+    NoVariation,
 }
 
 impl fmt::Display for ChartInputError {
@@ -372,6 +384,15 @@ impl fmt::Display for ChartInputError {
                 write!(f, "at least {min} samples are needed, got {got}")
             }
             ChartInputError::Standard(error) => error.fmt(f),
+            ChartInputError::TooFewInspections { index, got, min } => write!(
+                f,
+                "item {index}: at least {min} inspections are needed, got {got}"
+            ),
+            ChartInputError::NoVariation => write!(
+                f,
+                "every item gave the same result at each inspection, so no dispersion factor can \
+                 be estimated"
+            ),
         }
     }
 }
@@ -380,7 +401,9 @@ impl std::error::Error for ChartInputError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             ChartInputError::Sample { error, .. } | ChartInputError::Standard(error) => Some(error),
-            ChartInputError::TooFewSamples { .. } => None,
+            ChartInputError::TooFewSamples { .. }
+            | ChartInputError::TooFewInspections { .. }
+            | ChartInputError::NoVariation => None,
         }
     }
 }

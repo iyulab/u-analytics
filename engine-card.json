@@ -312,7 +312,7 @@
     },
     {
       "id": "short_run_p_chart",
-      "summary": "A standardized P chart for a process that runs in groups: each sample's proportion defective against the proportion of its own group (given, or the group's total defectives over its total inspected), with each point's own-group centre, limits and standardized value z, and whether the process is in control.",
+      "summary": "A standardized P chart for a process that runs in groups: each sample's proportion defective against the proportion of its own group (given, or the group's total defectives over its total inspected), with each point's own-group centre, limits and standardized value z, the dispersion factor phi (1, given, or estimated from moving ranges within groups), and whether the process is in control.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/short_run_p_chart.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
@@ -362,6 +362,14 @@
             "method": "compares the result with the independently derived vectors, to the six decimals given",
             "tolerance": "1e-6 absolute; limits that carry a table constant (E2 = 2.660, d2 to four digits in the vectors) within 4e-4 relative",
             "test": "src/spc/short_run.rs::tests::oracle_standardized_p_chart_with_known_centres"
+          },
+          {
+            "claim": "With one group and an estimated phi the chart has the Laney P' chart's phi.",
+            "reference_kind": "literature",
+            "reference": "Laney (2002), Quality Engineering 14(4)",
+            "method": "compares the two charts",
+            "tolerance": "1e-9",
+            "test": "src/spc/short_run.rs::tests::one_group_with_estimated_dispersion_is_the_laney_chart"
           }
         ],
         "limits": [
@@ -374,7 +382,7 @@
     },
     {
       "id": "short_run_u_chart",
-      "summary": "A standardized U chart for a process that runs in groups: each sample's defect rate against the rate of its own group (given, or the group's total defects over its total units), with each point's own-group centre, limits and standardized value z, and whether the process is in control.",
+      "summary": "A standardized U chart for a process that runs in groups: each sample's defect rate against the rate of its own group (given, or the group's total defects over its total units), with each point's own-group centre, limits and standardized value z, the dispersion factor phi (1, given, or estimated from moving ranges within groups), and whether the process is in control.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/short_run_u_chart.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
@@ -964,6 +972,62 @@
         "limits": [
           "Checked against the reference above for the cases that test lists; other data are not compared.",
           "The test re-derives the reference's formula; it does not compare with values the reference prints."
+        ]
+      },
+      "performance": {
+        "status": "none"
+      }
+    },
+    {
+      "id": "laney_p_standard_from_items",
+      "summary": "The Laney P' standard (p-bar, phi) of a fixed set of items inspected again and again, from how often each item was found defective: the Phase I standard laney_p_chart takes for later rounds of the same set.",
+      "input": {
+        "schema": "schemas/wasm.schema.json#/$defs/laney_p_standard_from_items.input",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "output": {
+        "schema": "schemas/wasm.schema.json#/$defs/laney_p_standard_from_items.output",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "contract_test": "src/wasm.rs::engine_card_tests::every_export_is_a_card_operation_with_its_arguments",
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "effects": {
+        "filesystem": "none",
+        "network": "none",
+        "clock": "none",
+        "randomness": "none"
+      },
+      "determinism": {
+        "kind": "deterministic",
+        "test": "src/wasm.rs::engine_card_tests::the_crate_reads_no_clock_and_no_randomness"
+      },
+      "validation": {
+        "status": "partial",
+        "checks": [
+          {
+            "claim": "phi squared is the mean unbiased variance of the items over p-bar (1 - p-bar).",
+            "reference_kind": "literature",
+            "reference": "Wang (1993), 'On the number of successes in independent trials', Statistica Sinica 3(2): the variance of a sum of independent Bernoulli variables is the sum of p_i (1 - p_i)",
+            "method": "compares with values computed by hand",
+            "tolerance": "1e-15",
+            "test": "src/spc/attributes.rs::tests::repeated_items_give_phi_by_the_formula"
+          },
+          {
+            "claim": "phi matches the spread of the proportions of simulated rounds against the binomial one.",
+            "reference_kind": "literature",
+            "reference": "Wang (1993), 'On the number of successes in independent trials', Statistica Sinica 3(2): the variance of a sum of independent Bernoulli variables is the sum of p_i (1 - p_i)",
+            "method": "seeded simulation of 60 items over 4000 rounds",
+            "tolerance": "5 %",
+            "test": "src/spc/attributes.rs::tests::repeated_items_phi_is_the_spread_of_the_rounds"
+          }
+        ],
+        "limits": [
+          "Items are taken as independent within a round; a cause common to a whole round is not in phi."
         ]
       },
       "performance": {

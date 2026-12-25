@@ -411,6 +411,11 @@
         "samples": {}
       }
     },
+    "uanalytics_laney_p_standard_from_items": {
+      "properties": {
+        "items": {}
+      }
+    },
     "uanalytics_laney_u_chart": {
       "properties": {
         "phi": {},
@@ -642,6 +647,12 @@
       "properties": {
         "centers": {},
         "groups": {},
+        "phi": {
+          "enum": [
+            "estimate"
+          ],
+          "number": true
+        },
         "samples": {}
       }
     },
@@ -677,6 +688,12 @@
       "properties": {
         "centers": {},
         "groups": {},
+        "phi": {
+          "enum": [
+            "estimate"
+          ],
+          "number": true
+        },
         "samples": {}
       }
     },

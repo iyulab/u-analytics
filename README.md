@@ -708,6 +708,8 @@ p_chart(samples: [defectives: number, size: number][], options?: { p_bar?: numbe
 laney_p_chart(samples: [defectives: number, size: number][],
               options?: { p_bar?: number, phi?: number }):   // both or neither
   { p_bar: number, phi: number, points: AttrPoint[] }
+laney_p_standard_from_items(items: [timesDefective: number, timesInspected: number][]):
+  { p_bar: number, phi: number }                         // the options of laney_p_chart
 np_chart(defectives: number[], sample_size: number):
   { cl: number, ucl: number, lcl: number, points: AttrPoint[], in_control: boolean }
 c_chart(defects: number[]):
@@ -733,6 +735,28 @@ or a key the chart does not take, is refused rather than completed or ignored.
 const phaseOne = laney_p_chart(firstTwelve)              // { p_bar, phi, points }
 laney_p_chart(later, { p_bar: phaseOne.p_bar, phi: phaseOne.phi })
 ```
+
+**The same items inspected again and again.** The binomial limits of `p_chart` assume that each
+sample is a new draw of items. When a fixed set is inspected each time — a reference set, a
+regression suite — how hard each item is does not vary between rounds, so a round's proportion
+varies less than a binomial one: `phi` is below 1, and the P chart is too wide to see a change.
+`laney_p_chart` estimates that `phi` from the moving ranges of the rounds, one per round;
+`laney_p_standard_from_items` computes it from how often each item failed, which takes far fewer
+rounds:
+
+```js
+const { laney_p_chart, laney_p_standard_from_items } = require("@iyulab/u-analytics");
+
+// Six items over ten rounds: [times failed, times inspected] of each.
+const standard = laney_p_standard_from_items([[0, 10], [0, 10], [1, 10], [2, 10], [9, 10], [10, 10]]);
+console.log(standard);                                             // { p_bar: ≈ 0.367, phi: ≈ 0.521 }
+// A later round of the same six items: five failed.
+console.log(laney_p_chart([[5, 6]], standard).points[0].out_of_control);  // true
+```
+
+A cause that shakes a whole round together is not in the per-item results. The `phi` of
+`laney_p_chart(rounds)` includes it: when that one is well above this one, look for such a cause and
+use that one.
 
 **Run rules when the sample size varies.** P, U and the Laney charts have a
 different pair of limits at every point, so zones on the original scale do not
@@ -764,9 +788,9 @@ short_run_deviation_chart(values: number[], groups: number[], targets: number[],
 short_run_standardized_chart(values: number[], groups: number[], targets: number[],
                              options?: { rules?: RuleSetName | RuleName[], spreads?: number[] }): ShortRunChart
 short_run_p_chart(samples: [defectives: number, size: number][], groups: number[],
-                  options?: { centers?: number[] }): ShortRunAttributeChart
+                  options?: { centers?: number[], phi?: number | "estimate" }): ShortRunAttributeChart
 short_run_u_chart(samples: [defects: number, units: number][], groups: number[],
-                  options?: { centers?: number[] }): ShortRunAttributeChart
+                  options?: { centers?: number[], phi?: number | "estimate" }): ShortRunAttributeChart
 
 type ShortRunChart = {
   scale: "deviation" | "standardized", groups: number[],
@@ -778,6 +802,7 @@ type ShortRunChart = {
   in_control: boolean }
 type ShortRunAttributeChart = {
   groups: number[], group_centers: (number | null)[],   // null: a group no sample names
+  phi: number,                                          // the factor used; 1 without a correction
   points: AttrPoint[],                                  // each against its own group's cl and limits; z as above
   in_control: boolean }
 ```
@@ -793,6 +818,16 @@ plot each sample against the centre of its own group: a given `centers` entry (a
 strictly between 0 and 1, a rate above 0) or the group's total events over its total exposure
 (at least 2 samples per group). `values` and `targets` must be in one unit — the library cannot
 tell.
+
+The binomial or Poisson standard error shrinks as samples grow, so with large samples the ordinary
+wander of the process alone puts points beyond the limits of `short_run_p_chart` and
+`short_run_u_chart`. `phi: "estimate"` corrects for it as the Laney charts do, with a centre per
+group: one factor for all groups, the mean moving range of the standardized values over d₂, using
+only the ranges between successive samples **of the same group** (at least 2). For Phase II give the
+`group_centers` and `phi` of the Phase I chart as `centers` and `phi`. In a simulation of four groups
+at 0.3, 0.4, 0.6 and 0.7 with samples of 2500 whose own proportion wanders by a standard deviation of
+0.03 and nothing shifts, 68 of 200 points are beyond the limits without `phi` and 1
+with it.
 
 A refusal that is about one group rather than one row — `insufficient_data` for a group too small
 to estimate, `degenerate_data` for one that never moves, `parameter_out_of_range` for a bad
@@ -1576,8 +1611,8 @@ function's arguments as one JSON object, the response is the same JSON.
 | `uanalytics_imr_chart` | `imr_chart(values, { rules?, sigma? })` | `{ values, rules?, sigma? }` |
 | `uanalytics_short_run_deviation_chart` | `short_run_deviation_chart(values, groups, targets, { rules?, sigma? })` | `{ values, groups, targets, rules?, sigma? }` |
 | `uanalytics_short_run_standardized_chart` | `short_run_standardized_chart(values, groups, targets, { rules?, spreads? })` | `{ values, groups, targets, rules?, spreads? }` |
-| `uanalytics_short_run_p_chart` | `short_run_p_chart(samples, groups, { centers? })` | `{ samples: [[defectives, sample_size], …], groups, centers? }` |
-| `uanalytics_short_run_u_chart` | `short_run_u_chart(samples, groups, { centers? })` | `{ samples: [[defects, units], …], groups, centers? }` |
+| `uanalytics_short_run_p_chart` | `short_run_p_chart(samples, groups, { centers?, phi? })` | `{ samples: [[defectives, sample_size], …], groups, centers?, phi? }` |
+| `uanalytics_short_run_u_chart` | `short_run_u_chart(samples, groups, { centers?, phi? })` | `{ samples: [[defects, units], …], groups, centers?, phi? }` |
 | `uanalytics_hotelling_phase_i` | `hotelling_phase_i(data, alpha?)` | `{ data, alpha? }` |
 | `uanalytics_hotelling_phase_ii` | `hotelling_phase_ii(observations, reference, alpha?)` | `{ observations, reference: { mean, covariance, m }, alpha? }` |
 | `uanalytics_hotelling_subgroup_phase_i` | `hotelling_subgroup_phase_i(subgroups, alpha?)` | `{ subgroups, alpha? }` |
@@ -1587,6 +1622,7 @@ function's arguments as one JSON object, the response is the same JSON.
 | `uanalytics_run_rules` | `run_rules(values, limits, { rules? })` | `{ values, limits: { ucl, cl, lcl }, rules? }` |
 | `uanalytics_p_chart` | `p_chart(samples, { p_bar? })` | `{ samples: [[defectives, sample_size], …], p_bar? }` |
 | `uanalytics_laney_p_chart` | `laney_p_chart(samples, { p_bar?, phi? })` | `{ samples: [[defectives, sample_size], …], p_bar?, phi? }` |
+| `uanalytics_laney_p_standard_from_items` | `laney_p_standard_from_items(items)` | `{ items: [[times_defective, times_inspected], …] }` |
 | `uanalytics_np_chart` | `np_chart(defectives, sample_size)` | `{ defectives: [...], sample_size }` |
 | `uanalytics_c_chart` | `c_chart(defects)` | `{ defects: [...] }` |
 | `uanalytics_u_chart` | `u_chart(samples, { u_bar? })` | `{ samples: [[defects, units], …], u_bar? }` |
@@ -1658,7 +1694,7 @@ results — `uanalytics_one_sample_t_test` `{data, mu0}`, `uanalytics_two_sample
 `{p_values}` → `{values}`.
 
 The .NET client (`bindings/csharp/UAnalytics`, package `UAnalytics`) wraps each
-entry point as a method on `AnalyticsClient` — `XbarRChart`, `ImrChart`, `PChart(samples, pBar)`, `LaneyPChart(samples, pBar, phi)`,
+entry point as a method on `AnalyticsClient` — `XbarRChart`, `ImrChart`, `PChart(samples, pBar)`, `LaneyPChart(samples, pBar, phi)`, `LaneyPStandardFromItems(items)`,
 `ShortRunDeviationChart`, `ShortRunStandardizedChart`, `ShortRunPChart`, `ShortRunUChart`,
 `HotellingPhaseI`, `HotellingPhaseII`, `HotellingSubgroupPhaseI`, `HotellingSubgroupPhaseII`,
 `HotellingContributions`, `HotellingSubgroupContributions`,

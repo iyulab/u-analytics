@@ -109,6 +109,22 @@ const p2 = m.laney_p_chart([[11, 170]], { p_bar: 0.0514, phi: 0.236 })
 ok(p2.p_bar === 0.0514 && p2.points[0].out_of_control, 'Phase II uses the given standard')
 ok(p2.points[0].z > 3, `z=${p2.points[0].z} must exceed the +3 limit`)
 
+// A short-run chart with large samples: phi crosses as a number or "estimate".
+const big = [[750, 2500], [1000, 2500], [830, 2500], [1100, 2500], [700, 2500], [950, 2500]]
+const plainRun = m.short_run_p_chart(big, [0, 1, 0, 1, 0, 1])
+const wideRun = m.short_run_p_chart(big, [0, 1, 0, 1, 0, 1], { phi: 'estimate' })
+ok(plainRun.phi === 1 && wideRun.phi > 2, `phi ${plainRun.phi} ${wideRun.phi}`)
+ok(Math.abs(wideRun.points[2].z * wideRun.phi - plainRun.points[2].z) < 1e-9, 'z is divided by phi')
+e = refusal(() => m.short_run_p_chart(big, [0, 1, 0, 1, 0, 1], { phi: 'estimated' }))
+ok(e.code === 'unknown_option' && e.parameter === 'phi', `phi name: ${e.code} ${e.parameter}`)
+
+// The standard of a repeatedly inspected set is the options of the Laney chart.
+const fixedSet = m.laney_p_standard_from_items([[0, 10], [0, 10], [1, 10], [2, 10], [9, 10], [10, 10]])
+ok(Math.abs(fixedSet.p_bar - 22 / 60) < 1e-12 && fixedSet.phi < 1, JSON.stringify(fixedSet))
+ok(m.laney_p_chart([[5, 6]], fixedSet).points[0].out_of_control, 'the standard is accepted as options')
+e = refusal(() => m.laney_p_standard_from_items([[1, 5], [0, 1]]))
+ok(e.code === 'insufficient_data' && e.parameter === 'items' && e.index === 1 && e.min === 2, `once: ${e.code} ${e.index}`)
+
 // A number array is read as sent: null is refused at its index,
 // not turned into 0 by the glue's typed-array copy.
 let refused = null

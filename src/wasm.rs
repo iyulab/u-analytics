@@ -27,8 +27,8 @@ use crate::wire::{
         shapiro_wilk_dto, tost_one_sample_dto, tost_paired_dto, tost_two_sample_dto,
         two_sample_t_dto, wilcoxon_dto, AdfInputDto, KpssInputDto,
     },
-    imr_dto, kde_dto, laney_p_dto, laney_u_dto, multi_pelt_dto, np_chart_dto, p_chart_dto,
-    pacf_dto, pelt_dto, percentile_capability_dto,
+    imr_dto, kde_dto, laney_p_dto, laney_p_standard_dto, laney_u_dto, multi_pelt_dto, np_chart_dto,
+    p_chart_dto, pacf_dto, pelt_dto, percentile_capability_dto,
     point_process::{
         check_truncation, laplace_dto, mil_hdbk_189_dto, power_law_dto, ObservationDto,
     },
@@ -54,7 +54,7 @@ use crate::wire::{
     },
     short_run::{
         attributes_options, deviation_dto, group_rows, standardized_dto, standardized_p_dto,
-        standardized_u_dto, variables_options, VariablesOptions,
+        standardized_u_dto, variables_options, AttributesOptions, VariablesOptions,
     },
     tolerance::{tolerance_factor_value, tolerance_interval_dto},
     type1_gage::type1_gage_study_dto,
@@ -604,10 +604,15 @@ pub fn short_run_standardized_chart(
 ///
 /// # Options (optional third argument)
 ///
-/// `{ centers?: number[] }` -- the known proportion of each group, each
-/// strictly between 0 and 1, indexed by group. Omitted: estimated per group as
-/// its total defectives over its total inspected (at least 2 samples per
-/// group).
+/// - `centers?: number[]` -- the known proportion of each group, each strictly
+///   between 0 and 1, indexed by group. Omitted: estimated per group as its
+///   total defectives over its total inspected (at least 2 samples per group).
+/// - `phi?: number | "estimate"` -- the factor every standard error is scaled
+///   by, one for all groups. Omitted: 1. `"estimate"`: the mean moving range of
+///   the standardized values over d2, from successive samples of the same group
+///   (at least 2 such ranges) -- for large samples, whose binomial limits are
+///   narrower than the ordinary wander of the process. A number >= 0: the `phi`
+///   of a Phase I study.
 ///
 /// # Errors
 ///
@@ -615,12 +620,14 @@ pub fn short_run_standardized_chart(
 /// for a group beyond `centers` (`groups`) or a centre outside (0, 1)
 /// (`centers`, the group as `index`), `insufficient_data` for a group with one
 /// sample when centres are estimated, `degenerate_data` for an estimated centre
-/// of 0 or 1.
+/// of 0 or 1. About `phi`: `parameter_out_of_range` below 0, `unknown_option`
+/// for another name than `"estimate"`, and `insufficient_data` or
+/// `degenerate_data` on `samples` without an `index` when it cannot be estimated.
 ///
 /// # Output JSON
 ///
-/// `groups`, `group_centers`, `points` (as for [`p_chart`]: each with its own
-/// group's `cl`, limits and `z`), `in_control`.
+/// `groups`, `group_centers`, `phi` (the factor used), `points` (as for
+/// [`p_chart`]: each with its own group's `cl`, limits and `z`), `in_control`.
 #[wasm_bindgen(unchecked_return_type = "ShortRunAttributeChartDto")]
 pub fn short_run_p_chart(
     #[wasm_bindgen(unchecked_param_type = "[number, number][]")] samples: JsValue,
@@ -631,8 +638,16 @@ pub fn short_run_p_chart(
     let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = count_pairs(&json, "samples").map_err(js_err)?;
     let groups = read_groups(groups)?;
-    let centers = short_run_attributes_options(options)?;
-    to_js(&standardized_p_dto(&samples, &groups, centers.as_deref()).map_err(js_err)?)
+    let options = short_run_attributes_options(options)?;
+    to_js(
+        &standardized_p_dto(
+            &samples,
+            &groups,
+            options.centers.as_deref(),
+            options.dispersion,
+        )
+        .map_err(js_err)?,
+    )
 }
 
 /// Compute a standardized U short-run chart: each sample's defect rate against
@@ -645,9 +660,10 @@ pub fn short_run_p_chart(
 ///
 /// # Options (optional third argument)
 ///
-/// `{ centers?: number[] }` -- the known rate of each group (> 0), indexed by
-/// group. Omitted: estimated per group as its total defects over its total
-/// units (at least 2 samples per group).
+/// - `centers?: number[]` -- the known rate of each group (> 0), indexed by
+///   group. Omitted: estimated per group as its total defects over its total
+///   units (at least 2 samples per group).
+/// - `phi?: number | "estimate"` -- as for [`short_run_p_chart`].
 ///
 /// # Errors
 ///
@@ -666,8 +682,16 @@ pub fn short_run_u_chart(
     let json: serde_json::Value = from_js(samples, Arg::Part("samples"))?;
     let samples = rate_pairs(&json, "samples").map_err(js_err)?;
     let groups = read_groups(groups)?;
-    let centers = short_run_attributes_options(options)?;
-    to_js(&standardized_u_dto(&samples, &groups, centers.as_deref()).map_err(js_err)?)
+    let options = short_run_attributes_options(options)?;
+    to_js(
+        &standardized_u_dto(
+            &samples,
+            &groups,
+            options.centers.as_deref(),
+            options.dispersion,
+        )
+        .map_err(js_err)?,
+    )
 }
 
 /// The `groups` argument of the short-run charts.
@@ -879,7 +903,7 @@ fn short_run_variables_options(
     variables_options(value, takes).map_err(js_err)
 }
 
-fn short_run_attributes_options(options: Option<JsValue>) -> Result<Option<Vec<f64>>, JsValue> {
+fn short_run_attributes_options(options: Option<JsValue>) -> Result<AttributesOptions, JsValue> {
     let value = match options {
         Some(o) if !o.is_undefined() && !o.is_null() => Some(from_js(o, Arg::Request("options"))?),
         _ => None,
@@ -960,9 +984,10 @@ export interface ShortRunDeviationOptions extends RuleOptions {
 export interface ShortRunStandardizedOptions extends RuleOptions {
     spreads?: number[] | null;
 }
-/** The options of `short_run_p_chart` and `short_run_u_chart`: the known centre line of each group (a proportion strictly between 0 and 1, a rate above 0), indexed by group. Omitted or `null`: estimated per group. */
+/** The options of `short_run_p_chart` and `short_run_u_chart`: the known centre line of each group (a proportion strictly between 0 and 1, a rate above 0), indexed by group, omitted or `null`: estimated per group; and the factor every standard error is scaled by, a number of at least 0 or `"estimate"`, omitted or `null`: 1. */
 export interface ShortRunAttributeOptions {
     centers?: number[] | null;
+    phi?: number | "estimate" | null;
 }
 "#;
 
@@ -1397,6 +1422,40 @@ pub fn laney_p_chart(
     let samples = count_pairs(&json, "samples").map_err(js_err)?;
     let standard = standard_option(options)?;
     to_js(&laney_p_dto(&samples, &standard).map_err(js_err)?)
+}
+
+/// The Laney P' standard of a fixed set of items inspected again and again --
+/// the `options` of [`laney_p_chart`] for later rounds of the same set.
+///
+/// The items of such a set do not vary between rounds, so the proportion of a
+/// round varies less than a binomial one: the limits of [`p_chart`] are too wide,
+/// and `phi` is below 1. The per-item results give it from few rounds, where the
+/// moving ranges of [`laney_p_chart`] need many.
+///
+/// # Input JSON
+///
+/// `items`: `[times_defective, times_inspected]` of each item over the Phase I
+/// rounds, `[[0, 10], [2, 10], ...]`, every item inspected at least twice.
+///
+/// # Errors
+///
+/// As [`p_chart`] on `items`, with `insufficient_data` for no items or for an item
+/// inspected once (its `index`), `degenerate_data` when no item ever changed its
+/// result.
+///
+/// # Output JSON
+///
+/// `{ p_bar, phi }`: the mean of the items' proportions, and
+/// `sqrt([sum p_i (1 - p_i) m_i / (m_i - 1) / n] / [p_bar (1 - p_bar)])`. A cause
+/// that shakes a whole round together is not in it; the `phi` [`laney_p_chart`]
+/// estimates from the rounds is then the larger one, and the one to use.
+#[wasm_bindgen(unchecked_return_type = "LaneyPStandardDto")]
+pub fn laney_p_standard_from_items(
+    #[wasm_bindgen(unchecked_param_type = "[number, number][]")] items: JsValue,
+) -> Result<JsValue, JsValue> {
+    let json: serde_json::Value = from_js(items, Arg::Part("items"))?;
+    let items = count_pairs(&json, "items").map_err(js_err)?;
+    to_js(&laney_p_standard_dto(&items).map_err(js_err)?)
 }
 
 /// Compute an NP chart: the count of defectives in samples of one size.
@@ -4511,13 +4570,21 @@ mod card_schema {
         }))
     }
 
-    /// `{ centers? }`: the known centre line of each group.
+    /// `{ centers?, phi? }`: the known centre line of each group and the
+    /// dispersion factor.
     pub(super) fn centers_option(description: &str) -> Schema {
         schema(json!({
             "description": description,
             "type": ["object", "null"],
             "properties": {
-                "centers": { "anyOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "null" }] }
+                "centers": { "anyOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "null" }] },
+                "phi": { "anyOf": [
+                    { "type": "number", "minimum": 0 },
+                    crate::engine_card::string_enum(
+                        crate::wire::short_run::PHI_NAMES.iter().map(|(name, _)| *name)
+                    ),
+                    { "type": "null" }
+                ] }
             },
             "additionalProperties": false
         }))
@@ -4550,9 +4617,9 @@ mod engine_card_tests {
         type1_gage, AcfDto, CapabilityDto, ChartPointDto, CorrelationMatrixDto, CusumDto,
         DistributionFitDto, EwmaDto, FixedLimitChartDto, GChartDto, GageRRAnovaResultDto,
         GageRRResultDto, GoodnessOfFitResultDto, ImrChartDto, KdeDto, LaneyPChartDto,
-        LaneyUChartDto, PChartDto, PacfDto, PeltResultDto, PercentileCapabilityDto, RegressionDto,
-        SeasonalityDto, SpectralResidualDto, StlDto, TChartDto, UChartDto, XbarRChartDto,
-        XbarSChartDto,
+        LaneyPStandardDto, LaneyUChartDto, PChartDto, PacfDto, PeltResultDto,
+        PercentileCapabilityDto, RegressionDto, SeasonalityDto, SpectralResidualDto, StlDto,
+        TChartDto, UChartDto, XbarRChartDto, XbarSChartDto,
     };
 
     fn schemas() -> Schemas {
@@ -4624,7 +4691,7 @@ mod engine_card_tests {
                     optional(
                         "options",
                         card_schema::centers_option(
-                            "The known centre line of each group; omitted, estimated per group.",
+                            "The known centre line of each group, omitted: estimated per group; and the factor every standard error is scaled by, omitted: 1.",
                         ),
                     ),
                 ],
@@ -4711,6 +4778,11 @@ mod engine_card_tests {
             "laney_p_chart",
             vec![arg("samples", pairs()), standard(&["p_bar", "phi"])],
             s.of::<LaneyPChartDto>(),
+        );
+        s.op(
+            "laney_p_standard_from_items",
+            vec![arg("items", pairs())],
+            s.of::<LaneyPStandardDto>(),
         );
         s.op(
             "u_chart",

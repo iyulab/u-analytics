@@ -2272,6 +2272,24 @@
       ],
       "type": "object"
     },
+    "LaneyPStandardDto": {
+      "description": "A Phase I standard for [`laney_p_dto`]: its two fields are that chart's\noptions.",
+      "properties": {
+        "p_bar": {
+          "format": "double",
+          "type": "number"
+        },
+        "phi": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "p_bar",
+        "phi"
+      ],
+      "type": "object"
+    },
     "LaneyUChartDto": {
       "properties": {
         "phi": {
@@ -3326,6 +3344,11 @@
         "in_control": {
           "type": "boolean"
         },
+        "phi": {
+          "description": "The factor every standard error is scaled by: 1 unless `phi` was\ngiven or estimated.",
+          "format": "double",
+          "type": "number"
+        },
         "points": {
           "description": "Each with its own group's centre and limits, and `z`, the point on\nthe scale where every limit is +/-3.",
           "items": {
@@ -3337,6 +3360,7 @@
       "required": [
         "groups",
         "group_centers",
+        "phi",
         "points",
         "in_control"
       ],
@@ -5624,6 +5648,37 @@
     "laney_p_chart.output": {
       "$ref": "#/$defs/LaneyPChartDto"
     },
+    "laney_p_standard_from_items.input": {
+      "additionalProperties": false,
+      "description": "The arguments of laney_p_standard_from_items(items), by name; the WebAssembly function takes them in that order.",
+      "properties": {
+        "items": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "laney_p_standard_from_items.output": {
+      "$ref": "#/$defs/LaneyPStandardDto"
+    },
     "laney_u_chart.input": {
       "additionalProperties": false,
       "description": "The arguments of laney_u_chart(samples, options), by name; the WebAssembly function takes them in that order.",
@@ -6254,7 +6309,7 @@
         },
         "options": {
           "additionalProperties": false,
-          "description": "The known centre line of each group; omitted, estimated per group.",
+          "description": "The known centre line of each group, omitted: estimated per group; and the factor every standard error is scaled by, omitted: 1.",
           "properties": {
             "centers": {
               "anyOf": [
@@ -6263,6 +6318,23 @@
                     "type": "number"
                   },
                   "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "phi": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "estimate"
+                  ],
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -6409,7 +6481,7 @@
         },
         "options": {
           "additionalProperties": false,
-          "description": "The known centre line of each group; omitted, estimated per group.",
+          "description": "The known centre line of each group, omitted: estimated per group; and the factor every standard error is scaled by, omitted: 1.",
           "properties": {
             "centers": {
               "anyOf": [
@@ -6418,6 +6490,23 @@
                     "type": "number"
                   },
                   "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "phi": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "estimate"
+                  ],
+                  "type": "string"
                 },
                 {
                   "type": "null"

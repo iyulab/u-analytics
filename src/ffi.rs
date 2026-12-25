@@ -343,9 +343,9 @@ struct ShortRunStandardizedRequest {
     spreads: Option<Vec<f64>>,
 }
 
-/// `{ "samples", "groups", "centers"? }` for the standardized P and U
+/// `{ "samples", "groups", "centers"?, "phi"? }` for the standardized P and U
 /// short-run charts; `samples` as for the P and U charts, `centers` the known
-/// centre line of each group.
+/// centre line of each group, `phi` a number or `"estimate"`.
 #[cfg(feature = "ffi")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -354,6 +354,8 @@ struct ShortRunAttributeRequest {
     groups: serde_json::Value,
     #[serde(default)]
     centers: Option<Vec<f64>>,
+    #[serde(default)]
+    phi: Option<serde_json::Value>,
 }
 
 /// Short-run variable-aim chart: `x - target` of each value on one I-MR chart
@@ -470,7 +472,13 @@ pub unsafe extern "C" fn uanalytics_short_run_p_chart(
         };
         match crate::wire::count_pairs(&req.samples, "samples").and_then(|samples| {
             let groups = crate::wire::short_run::group_rows(&req.groups, "groups")?;
-            crate::wire::short_run::standardized_p_dto(&samples, &groups, req.centers.as_deref())
+            let dispersion = crate::wire::short_run::dispersion(req.phi.as_ref())?;
+            crate::wire::short_run::standardized_p_dto(
+                &samples,
+                &groups,
+                req.centers.as_deref(),
+                dispersion,
+            )
         }) {
             Ok(dto) => write_json(result_ptr, &dto),
             Err(e) => write_error(result_ptr, ERR_COMPUTE, &e),
@@ -504,7 +512,13 @@ pub unsafe extern "C" fn uanalytics_short_run_u_chart(
         };
         match crate::wire::rate_pairs(&req.samples, "samples").and_then(|samples| {
             let groups = crate::wire::short_run::group_rows(&req.groups, "groups")?;
-            crate::wire::short_run::standardized_u_dto(&samples, &groups, req.centers.as_deref())
+            let dispersion = crate::wire::short_run::dispersion(req.phi.as_ref())?;
+            crate::wire::short_run::standardized_u_dto(
+                &samples,
+                &groups,
+                req.centers.as_deref(),
+                dispersion,
+            )
         }) {
             Ok(dto) => write_json(result_ptr, &dto),
             Err(e) => write_error(result_ptr, ERR_COMPUTE, &e),
@@ -671,6 +685,48 @@ pub unsafe extern "C" fn uanalytics_laney_p_chart(
         };
         match crate::wire::count_pairs(&req.samples, "samples")
             .and_then(|s| crate::wire::laney_p_dto(&s, &req.standard()))
+        {
+            Ok(dto) => write_json(result_ptr, &dto),
+            Err(e) => write_error(result_ptr, ERR_COMPUTE, &e),
+        }
+    })
+}
+
+/// `{ "items": [[times_defective, times_inspected], …] }` for the standard of
+/// a repeatedly inspected set.
+#[cfg(feature = "ffi")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LaneyPStandardRequest {
+    items: serde_json::Value,
+}
+
+/// The Laney P' standard (`p_bar`, `phi`) of a fixed set of items inspected
+/// again and again. Exactly the WASM `laney_p_standard_from_items`.
+///
+/// # Safety
+///
+/// `request_json` must be null or point to a NUL-terminated string, and
+/// `result_ptr` must be null or valid for writing one pointer. A string written
+/// there is owned by the caller and must be released with
+/// [`uanalytics_free_string`].
+#[cfg(feature = "ffi")]
+#[no_mangle]
+pub unsafe extern "C" fn uanalytics_laney_p_standard_from_items(
+    request_json: *const libc::c_char,
+    result_ptr: *mut *mut libc::c_char,
+) -> i32 {
+    ffi_catch(result_ptr, || {
+        let json = match unsafe { read_json(request_json) } {
+            Ok(j) => j,
+            Err(e) => return e,
+        };
+        let req: LaneyPStandardRequest = match parse_request(&json, result_ptr) {
+            Ok(r) => r,
+            Err(status) => return status,
+        };
+        match crate::wire::count_pairs(&req.items, "items")
+            .and_then(|items| crate::wire::laney_p_standard_dto(&items))
         {
             Ok(dto) => write_json(result_ptr, &dto),
             Err(e) => write_error(result_ptr, ERR_COMPUTE, &e),
@@ -3903,7 +3959,7 @@ mod tests {
             ),
             (
                 uanalytics_short_run_p_chart,
-                r#"{"samples": [[1, 10]], "groups": [0], "phi": 1}"#,
+                r#"{"samples": [[1, 10]], "groups": [0], "sigma": 1}"#,
             ),
         ] {
             let (code, body) = call(entry, request);
