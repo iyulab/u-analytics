@@ -194,7 +194,8 @@ pub fn type1_gage_study(
     let cg = tolerance_fraction * tolerance / study_variation;
     let cgk = (tolerance_fraction * tolerance / 2.0 - bias.abs()) / (study_variation / 2.0);
     let percent_var_repeatability = 100.0 * study_variation / tolerance;
-    let percent_var_repeatability_and_bias = (cgk > 0.0).then(|| 100.0 * tolerance_fraction / cgk);
+    let percent_var_repeatability_and_bias =
+        (cgk > 0.0).then_some(100.0 * tolerance_fraction / cgk);
 
     let df = nf - 1.0;
     let t_statistic = bias / (std_dev / nf.sqrt());

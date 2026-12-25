@@ -366,7 +366,7 @@ impl XBarRChart {
             return Some(sigma);
         }
         let d2 = D2[self.subgroup_size - 2];
-        (d2 > 0.0).then(|| r_bar / d2)
+        (d2 > 0.0).then_some(r_bar / d2)
     }
 
     /// Degrees of freedom of [`sigma_hat`](Self::sigma_hat) -- what
@@ -692,7 +692,7 @@ impl XBarSChart {
             return Some(sigma);
         }
         let c4 = C4[self.subgroup_size - 2];
-        (c4 > 0.0).then(|| s_bar / c4)
+        (c4 > 0.0).then_some(s_bar / c4)
     }
 
     /// Degrees of freedom of [`sigma_hat`](Self::sigma_hat), for Cp/Cpk

@@ -99,7 +99,7 @@ pub(super) fn attribute_point(
 }
 
 fn standardized(value: f64, cl: f64, sigma: f64) -> Option<f64> {
-    (sigma > 0.0 && sigma.is_finite()).then(|| (value - cl) / sigma)
+    (sigma > 0.0 && sigma.is_finite()).then_some((value - cl) / sigma)
 }
 
 /// A known proportion: finite and strictly inside (0, 1).

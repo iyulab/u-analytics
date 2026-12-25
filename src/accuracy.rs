@@ -75,7 +75,7 @@ pub fn prediction_errors(
     let sum_sq: f64 = errors.map(|e| e * e).sum();
     let mean_observed = observed.iter().sum::<f64>() / nf;
     let rmse = (sum_sq / df).sqrt();
-    let relative = |v: f64| (mean_observed != 0.0).then(|| v / mean_observed);
+    let relative = |v: f64| (mean_observed != 0.0).then_some(v / mean_observed);
     Some(PredictionErrors {
         n,
         mean_error: sum / nf,

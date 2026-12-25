@@ -236,8 +236,8 @@ pub fn percentile_capability(
         (Some(u), Some(l)) => Some((u - l) / spread),
         _ => None,
     };
-    let cpu_star = usl.and_then(|u| (upper_spread > 0.0).then(|| (u - median) / upper_spread));
-    let cpl_star = lsl.and_then(|l| (lower_spread > 0.0).then(|| (median - l) / lower_spread));
+    let cpu_star = usl.and_then(|u| (upper_spread > 0.0).then_some((u - median) / upper_spread));
+    let cpl_star = lsl.and_then(|l| (lower_spread > 0.0).then_some((median - l) / lower_spread));
     let cpk_star = match (cpu_star, cpl_star) {
         (Some(u), Some(l)) => Some(u.min(l)),
         (one, other) => one.or(other),
