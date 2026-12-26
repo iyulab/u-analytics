@@ -8,6 +8,10 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-26
+
+The .NET client is `UAnalytics` 0.33.0.
+
 ### Added
 
 - The short-run P and U charts correct for overdispersion, on every surface: `phi: "estimate"` (`DispersionFactor::Estimated`) scales
