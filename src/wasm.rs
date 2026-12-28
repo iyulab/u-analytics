@@ -2072,7 +2072,7 @@ pub fn benjamini_hochberg(
 /// - `data` (required): Array of f64 values.
 /// - `cost` (optional): `"l2"` (mean change, default) or `"normal"` (mean+variance).
 /// - `penalty` (optional): `"bic"` (default) or a positive number.
-/// - `min_segment_len` (optional): Minimum segment length (default 2, must be >= 2).
+/// - `min_segment_len` (optional): Minimum segment length (must be >= 2; default 2 with `"l2"`, 5 with `"normal"`).
 ///
 /// # Output JSON
 ///

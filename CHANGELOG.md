@@ -21,6 +21,15 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 - `wilcoxon_signed_rank_test` ties two differences, and drops a zero, up to the rounding of the values they were taken
   from. Data with one decimal around 1000 had equal differences ranked apart.
 
+### Changed
+
+- The BIC penalty of the changepoint search (`Pelt`, `detect_changepoints`, `detect_changepoints_multi`) counts the place of the change as a
+  parameter: `2·σ²·ln n` with the `l2` cost and `3·ln n` with `normal`, where it was 1 and 2. Of normal noise in which
+  nothing changes, 500 values long, 4% of the series are now said to change with `l2`; it was 77%. Weak changes found before may no
+  longer be found; a number given as `penalty` is taken as before.
+- With the `normal` cost the shortest segment looked for is 5 values unless `min_segment_len` says otherwise; it was 2, and a pair of
+  values close together by chance was taken for a change of variance.
+
 ## [0.39.0] - 2026-12-26
 
 The .NET client is `UAnalytics` 0.33.0.

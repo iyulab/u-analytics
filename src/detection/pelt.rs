@@ -41,8 +41,12 @@
 //!
 //! # Penalty Selection
 //!
-//! - **BIC** (default): `beta = p * ln(n)` where `p` is the number of parameters
-//!   per segment (1 for L2, 2 for Normal). Balances model complexity and fit.
+//! - **BIC** (default): `beta = (p + 1) * ln(n)` where `p` is the number of
+//!   parameters per segment (1 for L2, 2 for Normal) and the one more is the
+//!   place of the change. Balances model complexity and fit. Of normal noise
+//!   in which nothing changes, 100 values long, about one series in ten with
+//!   L2 and one in seventeen with Normal is still said to change; 500 values
+//!   long, one in 25 and one in 70.
 //!   For the L2 cost, a sum of squares in the data's units squared, it is
 //!   multiplied by the noise variance estimated from the data (the median of
 //!   the first differences, robust to the shifts being searched for), so the
@@ -89,13 +93,24 @@ impl CostFunction {
             CostFunction::Normal => 2,
         }
     }
+
+    /// The shortest segment looked for unless the caller says. The variance of
+    /// two or three values is often next to nothing by chance, which the log in
+    /// the Normal cost takes for a perfect segment.
+    pub(crate) fn default_min_segment_len(self) -> usize {
+        match self {
+            CostFunction::L2 => 2,
+            CostFunction::Normal => 5,
+        }
+    }
 }
 
 /// Penalty selection for the PELT algorithm.
 #[derive(Debug, Clone, Copy)]
 pub enum Penalty {
-    /// BIC penalty: `p * ln(n)` where `p` = parameters per segment, times the
-    /// estimated noise variance of each channel for the L2 cost (whose
+    /// BIC penalty: `(p + 1) * ln(n)` where `p` = parameters per segment and
+    /// the one more is the place of the change (one for all channels searched
+    /// together), times the estimated noise variance of each channel for the L2 cost (whose
     /// segments are costed in the data's units squared).
     ///
     /// Reference: Schwarz (1978). Automatically scales with data length.
@@ -160,7 +175,8 @@ pub struct MultiPeltResult {
 impl Pelt {
     /// Creates a new PELT detector with the given cost function and penalty.
     ///
-    /// Uses a default minimum segment length of 2.
+    /// The minimum segment length is 2 for [`CostFunction::L2`] and 5 for
+    /// [`CostFunction::Normal`], whose variance needs more values.
     ///
     /// # Returns
     ///
@@ -171,7 +187,7 @@ impl Pelt {
     /// Killick et al. (2012), §2.2: penalty must be positive to avoid
     /// trivial solutions (changepoint at every observation).
     pub fn new(cost: CostFunction, penalty: Penalty) -> Option<Self> {
-        Self::with_min_segment_len(cost, penalty, 2)
+        Self::with_min_segment_len(cost, penalty, cost.default_min_segment_len())
     }
 
     /// Creates a PELT detector with a custom minimum segment length.
@@ -493,7 +509,7 @@ impl Pelt {
     ///
     /// The BIC penalty of the [`CostFunction::L2`] cost is in the cost's own
     /// units: the cost is a sum of squares, the model a normal one with a
-    /// *known* variance, so the penalty `p * ln(n)` is that of the model with
+    /// *known* variance, so the penalty `(p + 1) * ln(n)` is that of the model with
     /// the noise variance of each channel put back in ([`noise_variance`]).
     /// Without it the same series would show a different number of changes in
     /// volts than in millivolts. The `Normal` cost is a log and needs none.
@@ -503,12 +519,15 @@ impl Pelt {
         match self.penalty {
             Penalty::Bic => {
                 let p = self.cost.params_per_segment() as f64;
-                let per_channel = p * (n as f64).ln();
+                let ln_n = (n as f64).ln();
+                // One more changepoint is one more place, shared by the
+                // channels, and one more set of segment parameters in each.
                 match self.cost {
                     CostFunction::L2 => {
-                        per_channel * signals.iter().map(|s| noise_variance(s)).sum::<f64>()
+                        let noise = signals.iter().map(|s| noise_variance(s)).sum::<f64>();
+                        ln_n * (p * noise + noise / channels)
                     }
-                    CostFunction::Normal => per_channel * channels,
+                    CostFunction::Normal => ln_n * (p * channels + 1.0),
                 }
             }
             Penalty::Custom(val) => val * channels,
@@ -806,6 +825,33 @@ mod tests {
                 level + (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
             })
             .collect()
+    }
+
+    /// Of series in which nothing changes, how many are said to have changed;
+    /// and of series with one shift of one standard deviation, how many give
+    /// exactly one. A penalty that leaves out the place of the change finds
+    /// changes in most of the former, and in more of them the longer they are.
+    #[test]
+    fn the_bic_penalty_seldom_finds_a_change_where_there_is_none() {
+        let runs = 200;
+        for (cost, m, n, most, least) in [
+            (CostFunction::L2, 2, 100, 0.20, 0.75),
+            (CostFunction::L2, 2, 500, 0.09, 0.90),
+            (CostFunction::Normal, 5, 100, 0.12, 0.72),
+            (CostFunction::Normal, 5, 500, 0.05, 0.90),
+        ] {
+            let pelt = Pelt::with_min_segment_len(cost, Penalty::Bic, m).expect("valid");
+            let found = |seed: u64, jumps: usize| {
+                pelt.detect(&noisy_series(seed, n, jumps, 1.0))
+                    .changepoints
+                    .len()
+            };
+            let share = |hits: usize| hits as f64 / runs as f64;
+            let none = share((0..runs).filter(|&s| found(s, 0) > 0).count());
+            let one = share((0..runs).filter(|&s| found(s, 1) == 1).count());
+            assert!(none <= most, "{cost:?} n={n}: {none} of unchanged series");
+            assert!(one >= least, "{cost:?} n={n}: exactly one in {one}");
+        }
     }
 
     fn noise_series_third(seed: u64, n: usize, jumps: usize, step: f64) -> Vec<f64> {
@@ -1171,14 +1217,13 @@ mod tests {
     fn test_pelt_bic_penalty_scales() {
         let pelt = Pelt::new(CostFunction::L2, Penalty::Bic).expect("valid");
 
-        // BIC for L2: penalty = ln(n). For n=100, penalty ≈ 4.6.
+        // BIC for L2: penalty = 2 ln(n) times the noise variance.
         // A small shift should not be detected with BIC.
         let mut data = vec![0.0; 50];
         data.extend(vec![0.5; 50]); // Very small shift
 
         let result = pelt.detect(&data);
         // BIC should suppress this tiny shift
-        // (0.5^2 * 50 = 12.5 for each segment reduction, but penalty is ~4.6)
         // This depends on exact cost, but a 0.5-unit shift in 100 points
         // may or may not be detected. We just verify it runs without panic.
         let _ = result;

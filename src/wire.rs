@@ -3036,9 +3036,9 @@ pub(crate) struct PeltInputDto {
         schemars(schema_with = "crate::wire::card_schema::penalty")
     )]
     pub(crate) penalty: PeltPenaltyDto,
-    #[serde(default = "default_min_seg")]
+    #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number"))]
-    pub(crate) min_segment_len: Whole,
+    pub(crate) min_segment_len: Option<Whole>,
 }
 
 #[derive(Deserialize)]
@@ -3063,10 +3063,6 @@ pub(crate) fn default_cost() -> String {
 
 pub(crate) fn default_penalty() -> PeltPenaltyDto {
     PeltPenaltyDto::Named("bic".to_owned())
-}
-
-pub(crate) fn default_min_seg() -> Whole {
-    Whole(2.0)
 }
 
 /// The specification limits a capability index is measured against, refused
@@ -3295,7 +3291,7 @@ pub(crate) const PELT_COSTS: [(&str, crate::detection::CostFunction); 2] = [
 pub(crate) fn pelt_from(
     cost: &str,
     penalty: &PeltPenaltyDto,
-    min_segment_len: Whole,
+    min_segment_len: Option<Whole>,
 ) -> Result<crate::detection::Pelt, WireError> {
     use crate::detection::Penalty;
     let cost = named("cost", cost, &PELT_COSTS)?;
@@ -3316,6 +3312,7 @@ pub(crate) fn pelt_from(
         PeltPenaltyDto::Value(v) => Penalty::Custom(v),
     };
     // One check for every value below the floor, `-1` and `1` alike.
+    let min_segment_len = min_segment_len.unwrap_or(Whole(cost.default_min_segment_len() as f64));
     let Whole(len) = min_segment_len;
     if len < 2.0 {
         return Err(WireError::out_of_range(
@@ -3369,9 +3366,9 @@ pub(crate) struct MultiPeltInputDto {
         schemars(schema_with = "crate::wire::card_schema::penalty")
     )]
     pub(crate) penalty: PeltPenaltyDto,
-    #[serde(default = "default_min_seg")]
+    #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number"))]
-    pub(crate) min_segment_len: Whole,
+    pub(crate) min_segment_len: Option<Whole>,
 }
 
 pub(crate) fn multi_pelt_dto(input: MultiPeltInputDto) -> Result<PeltResultDto, WireError> {
@@ -8789,7 +8786,7 @@ mod input_error_tests {
             data: vec![0.0, 0.0, 5.0, 5.0],
             cost: cost.to_string(),
             penalty,
-            min_segment_len: Whole(min_segment_len),
+            min_segment_len: Some(Whole(min_segment_len)),
         };
         let bic = || PeltPenaltyDto::Named("bic".into());
 

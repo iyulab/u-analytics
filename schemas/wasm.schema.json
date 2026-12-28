@@ -2482,7 +2482,10 @@
           "type": "string"
         },
         "min_segment_len": {
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "penalty": {
           "anyOf": [
@@ -2821,7 +2824,10 @@
           "type": "array"
         },
         "min_segment_len": {
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "penalty": {
           "anyOf": [
