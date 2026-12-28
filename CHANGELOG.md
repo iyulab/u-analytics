@@ -29,6 +29,8 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
   longer be found; a number given as `penalty` is taken as before.
 - With the `normal` cost the shortest segment looked for is 5 values unless `min_segment_len` says otherwise; it was 2, and a pair of
   values close together by chance was taken for a change of variance.
+- `ks_test_normal` returns the p-value of the Lilliefors test. It fits the mean and the standard deviation to the data, and its p-value was
+  that for parameters known beforehand, by which normal data were never rejected. The statistic is the same.
 
 ## [0.39.0] - 2026-12-26
 

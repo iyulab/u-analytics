@@ -240,12 +240,28 @@ pub fn qq_plot_normal(data: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
 // Kolmogorov-Smirnov test
 // ---------------------------------------------------------------------------
 
-/// Kolmogorov-Smirnov one-sample test against the standard normal distribution.
+/// Kolmogorov-Smirnov test of normality with the mean and the standard
+/// deviation estimated from the data (the Lilliefors test).
 ///
 /// # Algorithm
 ///
-/// D = max|F_n(x) - Φ(x)| where F_n is the ECDF and Φ is the CDF of N(0,1).
-/// P-value approximation: Kolmogorov distribution (Marsaglia et al., 2003).
+/// D = max|F_n(x) - Φ((x - x̄)/s)| where F_n is the ECDF, x̄ and s the mean and
+/// the standard deviation of the same data. Fitting them brings D down, so its
+/// p-value is not that of the Kolmogorov distribution, which belongs to a
+/// normal distribution fixed beforehand: up to 0.1 it is the formula of Dallal
+/// and Wilkinson (1986), above that the modified statistic of Stephens (1974).
+///
+/// # References
+///
+/// - Lilliefors, H.W. (1967). "On the Kolmogorov-Smirnov test for normality
+///   with mean and variance unknown", *Journal of the American Statistical
+///   Association* 62(318), pp. 399-402.
+/// - Dallal, G.E. & Wilkinson, L. (1986). "An analytic approximation to the
+///   distribution of Lilliefors's test statistic for normality", *The American
+///   Statistician* 40(4), pp. 294-296.
+/// - Stephens, M.A. (1974). "EDF statistics for goodness of fit and some
+///   comparisons", *Journal of the American Statistical Association* 69(347),
+///   pp. 730-737.
 ///
 /// # Returns
 ///
@@ -256,7 +272,7 @@ pub fn qq_plot_normal(data: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
 /// ```
 /// use u_analytics::distribution::ks_test_normal;
 ///
-/// // Data from approximately N(0,1)
+/// // Data from an approximately normal distribution
 /// let data = [-1.2, -0.8, -0.3, 0.1, 0.5, 0.7, 1.1, 1.4];
 /// let (d_stat, p_value) = ks_test_normal(&data).unwrap();
 /// assert!(p_value > 0.05); // cannot reject normality
@@ -288,22 +304,40 @@ pub fn ks_test_normal(data: &[f64]) -> Option<(f64, f64)> {
         d_stat = d_stat.max((ecdf_below - cdf).abs());
     }
 
-    // P-value approximation (Kolmogorov distribution, simplified)
-    // For large n: P(D > x) ≈ 2·Σ (-1)^(k-1) exp(-2k²n·x²)
-    let lambda = (nf.sqrt() + 0.12 + 0.11 / nf.sqrt()) * d_stat;
-    let mut p_value = 0.0;
-    for k in 1..=100 {
-        let kf = k as f64;
-        let sign = if k % 2 == 1 { 1.0 } else { -1.0 };
-        let term = sign * (-2.0 * kf * kf * lambda * lambda).exp();
-        p_value += term;
-        if term.abs() < 1e-15 {
-            break;
-        }
-    }
-    p_value = (2.0 * p_value).clamp(0.0, 1.0);
+    Some((d_stat, lilliefors_p_value(d_stat, nf)))
+}
 
-    Some((d_stat, p_value))
+/// The p-value of the largest distance `d` between the ECDF of `n` values and
+/// the normal distribution fitted to them.
+fn lilliefors_p_value(d: f64, n: f64) -> f64 {
+    // Dallal and Wilkinson fitted n up to 100; a larger sample is brought to 100.
+    let (kd, nd) = if n > 100.0 {
+        (d * (n / 100.0).powf(0.49), 100.0)
+    } else {
+        (d, n)
+    };
+    let p = (-7.01256 * kd * kd * (nd + 2.78019) + 2.99587 * kd * (nd + 2.78019).sqrt() - 0.122119
+        + 0.974598 / nd.sqrt()
+        + 1.67997 / nd)
+        .exp();
+    if p <= 0.1 {
+        return p;
+    }
+    // Their formula holds in that tail only.
+    let k = (n.sqrt() - 0.01 + 0.85 / n.sqrt()) * d;
+    let quartic = |c: [f64; 5]| c.iter().rev().fold(0.0, |sum, &ci| sum * k + ci);
+    let p = if k <= 0.302 {
+        1.0
+    } else if k <= 0.5 {
+        quartic([2.76773, -19.828315, 80.709644, -138.55152, 81.218052])
+    } else if k <= 0.9 {
+        quartic([-4.901232, 40.662806, -97.490286, 94.029866, -32.355711])
+    } else if k <= 1.31 {
+        quartic([6.198765, -19.558097, 23.186922, -12.234627, 2.423045])
+    } else {
+        0.0
+    };
+    p.clamp(0.0, 1.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -1528,6 +1562,44 @@ mod tests {
         let data: Vec<f64> = (0..50).map(|i| i as f64 * 2.0).collect();
         let (d, _p) = ks_test_normal(&data).expect("should compute");
         assert!(d > 0.0);
+    }
+
+    /// With the mean and the standard deviation fitted, normal data are
+    /// rejected as often as the level says: a p-value taken from the
+    /// distribution of known parameters never rejects them.
+    #[test]
+    fn ks_rejects_normal_data_as_often_as_the_level_says() {
+        let mut state = 7_u64;
+        let mut uniform = move || {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let runs = 4000;
+        for n in [10, 30, 100, 200] {
+            let ps: Vec<f64> = (0..runs)
+                .map(|_| {
+                    let data: Vec<f64> = (0..n)
+                        .map(|_| {
+                            let radius = (-2.0 * uniform().max(1e-300).ln()).sqrt();
+                            50.0 + 3.0 * radius * (std::f64::consts::TAU * uniform()).cos()
+                        })
+                        .collect();
+                    ks_test_normal(&data).expect("computes").1
+                })
+                .collect();
+            for level in [0.01, 0.05, 0.10, 0.25, 0.50] {
+                let rate = ps.iter().filter(|&&p| p < level).count() as f64 / runs as f64;
+                // four standard errors, and a tenth of the level for the approximation
+                let slack = 4.0 * (level * (1.0 - level) / runs as f64).sqrt() + 0.1 * level;
+                assert!(
+                    (rate - level).abs() < slack,
+                    "n={n} level={level}: rejected {rate}"
+                );
+            }
+        }
     }
 
     #[test]
