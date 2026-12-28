@@ -95,7 +95,7 @@ fn log_normal_interval(estimate: f64, variance: f64, confidence: f64) -> Option<
 /// Maximum Newton-Raphson iterations.
 const MAX_ITER: usize = 100;
 
-/// Convergence tolerance for Newton-Raphson.
+/// Convergence tolerance for Newton-Raphson, relative to a shape above 1.
 const TOL: f64 = 1e-10;
 
 /// Fits Weibull distribution parameters (shape β, scale η) via Maximum Likelihood Estimation.
@@ -218,13 +218,18 @@ pub fn weibull_mle_censored(
     }
 
     // Every unit's time and its log -- the sums S0..S2 run over all of them;
-    // only the failures' logs enter the density term.
+    // only the failures' logs enter the density term. The iteration runs on
+    // the times divided by the longest one: the shape does not depend on the
+    // unit, while t^beta itself leaves the range of f64 for a narrow sample
+    // (1000^103 is infinite, 0.001^108 is zero).
     let all: Vec<f64> = failure_times
         .iter()
         .chain(suspension_times)
         .copied()
         .collect();
-    let ln_t: Vec<f64> = all.iter().map(|t| t.ln()).collect();
+    let longest = all.iter().copied().fold(0.0_f64, f64::max);
+    let relative: Vec<f64> = all.iter().map(|t| t / longest).collect();
+    let ln_t: Vec<f64> = relative.iter().map(|t| t.ln()).collect();
     let sum_ln_t: f64 = ln_t[..r].iter().sum();
     let n_f = r as f64;
 
@@ -246,7 +251,7 @@ pub fn weibull_mle_censored(
         let mut s1 = 0.0_f64;
         let mut s2 = 0.0_f64;
 
-        for (i, &t) in all.iter().enumerate() {
+        for (i, &t) in relative.iter().enumerate() {
             let t_beta = t.powf(beta);
             let lt = ln_t[i];
             s0 += t_beta;
@@ -273,7 +278,7 @@ pub fn weibull_mle_censored(
             beta = 0.01;
         }
 
-        if delta.abs() < TOL {
+        if delta.abs() < TOL * beta.max(1.0) {
             break;
         }
 
@@ -283,15 +288,17 @@ pub fn weibull_mle_censored(
     }
 
     // Compute scale parameter: eta = (sum over all units of t_i^beta / r)^(1/beta)
-    let s0: f64 = all.iter().map(|t| t.powf(beta)).sum();
-    let eta = (s0 / n_f).powf(1.0 / beta);
+    // in the unit of the data again
+    let s0: f64 = relative.iter().map(|t| t.powf(beta)).sum();
+    let eta = longest * (s0 / n_f).powf(1.0 / beta);
 
     if !eta.is_finite() || eta <= 0.0 {
         return None;
     }
 
     // Compute log-likelihood at the fitted parameters
-    let log_likelihood = n_f * beta.ln() - n_f * beta * eta.ln() + (beta - 1.0) * sum_ln_t
+    let log_likelihood = n_f * beta.ln() - n_f * beta * eta.ln()
+        + (beta - 1.0) * (sum_ln_t + n_f * longest.ln())
         - all.iter().map(|&t| (t / eta).powf(beta)).sum::<f64>();
 
     let covariance = observed_covariance(&all, r, beta, eta)?;
@@ -627,5 +634,51 @@ mod tests {
             "expected convergence in ≤ 20 iterations, got {}",
             result.iterations
         );
+    }
+
+    /// Weibull quantiles of the given shape at the plotting positions
+    /// (i - 0.5) / n, times a unit.
+    fn quantiles(shape: f64, n: usize, unit: f64) -> Vec<f64> {
+        (0..n)
+            .map(|i| unit * (-(-((i as f64 + 0.5) / n as f64)).ln_1p()).powf(1.0 / shape))
+            .collect()
+    }
+
+    #[test]
+    fn the_shape_does_not_depend_on_the_unit() {
+        for shape in [5.0, 20.0, 50.0, 100.0, 1000.0] {
+            let one = weibull_mle(&quantiles(shape, 20, 1.0)).unwrap();
+            for unit in [1e-3, 1.0, 60.0, 1e3, 1e5] {
+                let failures = quantiles(shape, 20, unit);
+                let fit = weibull_mle(&failures)
+                    .unwrap_or_else(|| panic!("no fit at shape {shape}, unit {unit}"));
+                assert!((fit.shape / one.shape - 1.0).abs() < 1e-7);
+                assert!((fit.scale / (one.scale * unit) - 1.0).abs() < 1e-9);
+                assert!(fit.log_likelihood.is_finite());
+                let (b10, ci) = fit.b_life_interval(0.10, 0.90).unwrap();
+                let (b10_one, _) = one.b_life_interval(0.10, 0.90).unwrap();
+                assert!((b10 / (b10_one * unit) - 1.0).abs() < 1e-9);
+                assert!(ci.lower < b10 && b10 < ci.upper);
+
+                // two units that had not failed at the longest time
+                let longest = failures[19];
+                let censored = weibull_mle_censored(&failures, &[longest, longest]).unwrap();
+                assert!(censored.shape < fit.shape && censored.scale > fit.scale);
+                let interval = crate::weibull::weibull_likelihood_interval(
+                    &failures,
+                    &[],
+                    crate::weibull::WeibullQuantity::Shape,
+                    0.90,
+                );
+                assert!(interval.is_some(), "shape {shape}, unit {unit}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrow_sample_far_from_one_has_a_fit() {
+        let fit = weibull_mle(&[1000.2, 999.8, 1000.1, 1000.4, 999.9, 1000.0, 1000.3]).unwrap();
+        assert!(fit.shape > 1000.0);
+        assert!((fit.scale - 1000.2).abs() < 0.2);
     }
 }

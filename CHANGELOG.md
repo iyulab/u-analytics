@@ -13,6 +13,14 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 - The NuGet and npm packages carry `LICENSE` and `THIRD-PARTY-NOTICES`: the crates compiled into the native libraries
   and the WebAssembly module, with their licence texts, taken from the build being packed.
 
+### Fixed
+
+- `weibull_mle`, `weibull_mle_censored`, `weibull_likelihood_interval` and with them `fit_weibull` and `fit_best` no longer depend on the unit
+  of the data: a narrow sample (shape above about 50 near 1000, for example) gave no fit, because the times were raised to
+  the shape as they were. The iteration now runs on the times relative to the longest one.
+- `wilcoxon_signed_rank_test` ties two differences, and drops a zero, up to the rounding of the values they were taken
+  from. Data with one decimal around 1000 had equal differences ranked apart.
+
 ## [0.39.0] - 2026-12-26
 
 The .NET client is `UAnalytics` 0.33.0.

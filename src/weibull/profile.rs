@@ -65,8 +65,14 @@ impl Likelihood {
 
     /// `ℓ` maximized over `η` at this `β`: `η̂(β) = (Σ_all t^β / r)^(1/β)`.
     fn profile_shape(&self, beta: f64) -> f64 {
-        let s0: f64 = self.ln_t.iter().map(|lt| (beta * lt).exp()).sum();
-        self.at(beta, (s0 / self.r).ln() / beta)
+        // relative to the longest time: t^β itself overflows for a narrow sample
+        let longest = self.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let s0: f64 = self
+            .ln_t
+            .iter()
+            .map(|lt| (beta * (lt - longest)).exp())
+            .sum();
+        self.at(beta, longest + (s0 / self.r).ln() / beta)
     }
 
     /// `ℓ` maximized over `β`, `ln η` being a function of `β`. Every use here

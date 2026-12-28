@@ -1102,6 +1102,12 @@ fn wilcoxon_exact_cdf(n: usize, t: usize) -> f64 {
 ///
 /// 1. Compute differences dᵢ = xᵢ - yᵢ, discard zeros
 /// 2. Rank |dᵢ| (average ranks for ties)
+///
+/// A difference carries the rounding of the values it was taken from, not one
+/// of its own size: 1000.0 − 999.9 and 1000.1 − 1000.0 are not the same `f64`.
+/// Differences are therefore tied, and zero, up to a few units in the last
+/// place of `max(|xᵢ|, |yᵢ|)`.
+///
 /// 3. T⁺ = sum of ranks where dᵢ > 0
 /// 4. p-value (two-sided):
 ///    - **no tied |dᵢ| and n ≤ 50**: the exact null distribution of T⁺
@@ -1141,12 +1147,12 @@ pub fn wilcoxon_signed_rank_test(x: &[f64], y: &[f64]) -> Option<TestResult> {
     }
 
     // Compute differences and discard zeros
-    let diffs: Vec<f64> = x
+    let (diffs, roundings): (Vec<f64>, Vec<f64>) = x
         .iter()
         .zip(y.iter())
-        .map(|(&a, &b)| a - b)
-        .filter(|&d| d.abs() > 1e-300)
-        .collect();
+        .map(|(&a, &b)| (a - b, 4.0 * f64::EPSILON * a.abs().max(b.abs())))
+        .filter(|&(d, rounding)| d.abs() > rounding)
+        .unzip();
 
     let nr = diffs.len();
     if nr < 2 {
@@ -1162,6 +1168,17 @@ pub fn wilcoxon_signed_rank_test(x: &[f64], y: &[f64]) -> Option<TestResult> {
         .map(|(i, &d)| (d.abs(), i))
         .collect();
     abs_diffs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    // Differences equal up to the rounding of what they were taken from are one value
+    let mut first = 0;
+    for i in 1..nr {
+        let rounding = roundings[abs_diffs[i].1].max(roundings[abs_diffs[first].1]);
+        if abs_diffs[i].0 - abs_diffs[first].0 <= rounding {
+            abs_diffs[i].0 = abs_diffs[first].0;
+        } else {
+            first = i;
+        }
+    }
 
     // Assign average ranks
     let ranks = average_ranks(&abs_diffs);
@@ -2700,7 +2717,8 @@ fn adf_ols(data: &[f64], dy: &[f64], model: AdfModel, p: usize) -> Option<AdfRes
     })
 }
 
-/// MacKinnon (1994) critical values for ADF test.
+/// Finite-sample critical values for the ADF test: MacKinnon's response surface with the coefficients below. Tables fitted
+/// to other simulations differ in the third decimal.
 ///
 /// Returns [1%, 5%, 10%] critical values based on sample size.
 fn adf_critical_values(model: AdfModel, n: usize) -> [f64; 3] {
@@ -3514,6 +3532,33 @@ mod tests {
         let r = wilcoxon_signed_rank_test(&x, &y).expect("should compute");
         // All differences positive with ties in magnitude
         assert!(r.statistic > 0.0);
+    }
+
+    #[test]
+    fn wilcoxon_ties_the_differences_of_values_far_from_zero() {
+        // 1000.0 - 999.9 and 1000.1 - 1000.0 are not the same f64, and are one difference
+        let x = [1000.1, 999.5, 1000.3, 999.6, 1000.0, 999.8, 1000.0, 1000.1];
+        let y = [999.7, 1000.2, 1000.0, 1000.0, 1000.3, 999.7, 1000.1, 999.9];
+        let far = wilcoxon_signed_rank_test(&x, &y).unwrap();
+        assert!((far.statistic - 15.5).abs() < 1e-12);
+        assert!((far.p_value - 0.7786).abs() < 5e-5);
+
+        // the same data in another unit
+        let scaled = |v: &[f64]| v.iter().map(|a| a * 1e-9).collect::<Vec<_>>();
+        let small = wilcoxon_signed_rank_test(&scaled(&x), &scaled(&y)).unwrap();
+        assert_eq!(far.statistic, small.statistic);
+        assert_eq!(far.p_value, small.p_value);
+    }
+
+    #[test]
+    fn wilcoxon_drops_a_zero_that_rounding_hides() {
+        // 0.1 + 0.2 is not 0.3 in f64, and the pair has no difference
+        let x = [0.1 + 0.2, 1.0, 2.0, 3.0, 4.5];
+        let y = [0.3, 1.5, 2.7, 3.2, 4.1];
+        let all = wilcoxon_signed_rank_test(&x, &y).unwrap();
+        let without = wilcoxon_signed_rank_test(&x[1..], &y[1..]).unwrap();
+        assert_eq!(all.statistic, without.statistic);
+        assert_eq!(all.p_value, without.p_value);
     }
 
     #[test]
