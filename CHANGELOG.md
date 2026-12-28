@@ -8,6 +8,11 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Added
+
+- The NuGet and npm packages carry `LICENSE` and `THIRD-PARTY-NOTICES`: the crates compiled into the native libraries
+  and the WebAssembly module, with their licence texts, taken from the build being packed.
+
 ## [0.39.0] - 2026-12-26
 
 The .NET client is `UAnalytics` 0.33.0.

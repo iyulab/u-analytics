@@ -238,6 +238,10 @@ jobs:
       # client's own build fails on any trim or AOT analyzer warning.
       - name: Build the native library
         run: cargo build --features ffi
+      # A crate whose licence is not accepted, or not given, fails here rather than
+      # in the publishing workflow.
+      - name: Third-party notices can be written
+        run: python3 scripts/third_party_notices.py --features ffi --targets-from .github/workflows/nuget-release.yml --output bindings/csharp/UAnalytics/THIRD-PARTY-NOTICES
       - name: Contract tests (reflection-based JSON disabled)
         run: dotnet test bindings/csharp/UAnalytics.Tests/UAnalytics.Tests.csproj
 
