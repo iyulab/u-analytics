@@ -396,11 +396,9 @@ fn imr_of(
             .with_sigma(sigma)
             .map_err(|error| ShortRunError::InvalidStandard { group: None, error })?;
     }
-    for x in transformed {
-        chart
-            .add_sample(std::slice::from_ref(x))
-            .expect("transformed values are finite");
-    }
+    chart
+        .add_samples(transformed)
+        .expect("transformed values are finite");
     Ok(ShortRunChart {
         scale,
         groups: groups.to_vec(),

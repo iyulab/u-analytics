@@ -8,6 +8,16 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Added
+
+- `add_samples` on every control chart that has `add_sample` (`XBarRChart`, `XBarSChart`, `IndividualMRChart`, `PChart`, `NPChart`, `CChart`,
+  `UChart`): takes many samples and computes the chart once, with the same result.
+
+### Fixed
+
+- The control charts of the WebAssembly, C and .NET packages, and the short-run charts, computed the whole chart again for every point, and
+  the time grew with the cube of the length when many points broke a rule.
+
 ## [0.40.0] - 2026-12-29
 
 The .NET client is `UAnalytics` 0.34.0.

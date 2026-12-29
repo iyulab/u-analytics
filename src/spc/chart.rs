@@ -187,6 +187,17 @@ pub trait ControlChart {
     fn points(&self) -> &[ChartPoint];
 }
 
+/// Applies a chart's own check to every sample before any is taken, naming the
+/// first one refused.
+pub(crate) fn check_all<T>(
+    samples: &[T],
+    check: impl Fn(&T) -> Result<(), ControlChartError>,
+) -> Result<(), ChartInputError> {
+    samples.iter().enumerate().try_for_each(|(index, s)| {
+        check(s).map_err(|error| ChartInputError::Sample { index, error })
+    })
+}
+
 /// Smallest subgroup size the variables-chart factor tables cover.
 pub const MIN_SUBGROUP_SIZE: usize = 2;
 

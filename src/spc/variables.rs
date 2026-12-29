@@ -18,8 +18,8 @@
 //! - Shewhart, W.A. (1931). *Economic Control of Quality of Manufactured Product*.
 
 use super::chart::{
-    ChartPoint, ControlChart, ControlChartError, ControlLimits, Violation, ViolationType,
-    MAX_SUBGROUP_SIZE, MIN_SUBGROUP_SIZE,
+    check_all, ChartInputError, ChartPoint, ControlChart, ControlChartError, ControlLimits,
+    Violation, ViolationType, MAX_SUBGROUP_SIZE, MIN_SUBGROUP_SIZE,
 };
 use super::rules::{RuleSet, RunRule};
 
@@ -412,6 +412,22 @@ impl XBarRChart {
         &self.r_points
     }
 
+    /// Add several subgroups, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartInputError::Sample`] with the position and the reason of the
+    /// first sample `add_sample` refuses. The chart is left unchanged.
+    pub fn add_samples<S: AsRef<[f64]>>(&mut self, samples: &[S]) -> Result<(), ChartInputError> {
+        check_all(samples, |s| check_sample(s.as_ref(), self.subgroup_size))?;
+        self.subgroups
+            .extend(samples.iter().map(|s| s.as_ref().to_vec()));
+        self.recompute();
+        Ok(())
+    }
+
     /// Recompute limits and points from stored subgroups.
     fn recompute(&mut self) {
         if self.subgroups.is_empty() {
@@ -721,6 +737,22 @@ impl XBarSChart {
     /// Get the S chart points.
     pub fn s_points(&self) -> &[ChartPoint] {
         &self.s_points
+    }
+
+    /// Add several subgroups, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartInputError::Sample`] with the position and the reason of the
+    /// first sample `add_sample` refuses. The chart is left unchanged.
+    pub fn add_samples<S: AsRef<[f64]>>(&mut self, samples: &[S]) -> Result<(), ChartInputError> {
+        check_all(samples, |s| check_sample(s.as_ref(), self.subgroup_size))?;
+        self.subgroups
+            .extend(samples.iter().map(|s| s.as_ref().to_vec()));
+        self.recompute();
+        Ok(())
     }
 
     /// Recompute limits and points from stored subgroups.
@@ -1055,6 +1087,21 @@ impl IndividualMRChart {
         &self.mr_points
     }
 
+    /// Add several observations, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartInputError::Sample`] with the position and the reason of the
+    /// first sample `add_sample` refuses. The chart is left unchanged.
+    pub fn add_samples(&mut self, observations: &[f64]) -> Result<(), ChartInputError> {
+        check_all(observations, |&x| check_sample(&[x], 1))?;
+        self.observations.extend_from_slice(observations);
+        self.recompute();
+        Ok(())
+    }
+
     /// Recompute limits and points from stored observations.
     fn recompute(&mut self) {
         if self.observations.len() < 2 {
@@ -1193,10 +1240,12 @@ fn subgroup_range(subgroup: &[f64]) -> f64 {
     max_val - min_val
 }
 
-/// Apply a list of violations to chart points, matching by index.
+/// Apply a list of violations to chart points, matching by index. The points
+/// of a chart are numbered consecutively (from 1 on a moving-range chart).
 fn apply_violations(points: &mut [ChartPoint], violations: &[(usize, ViolationType)]) {
+    let first = points.first().map_or(0, |p| p.index);
     for &(idx, vtype) in violations {
-        if let Some(point) = points.iter_mut().find(|p| p.index == idx) {
+        if let Some(point) = idx.checked_sub(first).and_then(|i| points.get_mut(i)) {
             point.violations.push(vtype);
         }
     }

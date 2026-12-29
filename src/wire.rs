@@ -994,19 +994,6 @@ pub(crate) fn chart_error_code(error: &crate::spc::ControlChartError) -> Code {
     }
 }
 
-/// Feeds rows to a chart, naming the row a rejection came from. The chart
-/// knows why a sample is unusable but not where it sat in the caller's input.
-pub(crate) fn add_rows<T>(
-    rows: impl IntoIterator<Item = T>,
-    label: &str,
-    mut add: impl FnMut(T) -> Result<(), crate::spc::ControlChartError>,
-) -> Result<(), WireError> {
-    for (i, row) in rows.into_iter().enumerate() {
-        add(row).map_err(|e| WireError::chart(label, Some(i), &e))?;
-    }
-    Ok(())
-}
-
 /// Largest count a JSON number carries exactly (2^53).
 const MAX_EXACT_COUNT: f64 = 9_007_199_254_740_992.0;
 
@@ -1224,7 +1211,9 @@ pub(crate) fn xbar_r_dto(
             .with_sigma(sigma)
             .map_err(|e| WireError::chart("options", None, &e))?;
     }
-    add_rows(&subgroups, "subgroups", |g| chart.add_sample(g))?;
+    chart
+        .add_samples(&subgroups)
+        .map_err(|e| WireError::chart_input("subgroups", &e))?;
     let too_few = || {
         WireError::too_few(
             "subgroups",
@@ -1268,7 +1257,9 @@ pub(crate) fn p_chart_dto(
         Some(p) => PChart::with_center(p).map_err(|e| WireError::chart("options", None, &e))?,
         None => PChart::new(),
     };
-    add_rows(samples, "samples", |&(d, n)| chart.add_sample(d, n))?;
+    chart
+        .add_samples(samples)
+        .map_err(|e| WireError::chart_input("samples", &e))?;
     let p_bar = chart.p_bar().ok_or_else(|| {
         WireError::too_few("samples", 1, 0, "samples: at least 1 sample is needed")
     })?;
@@ -1449,7 +1440,9 @@ pub(crate) fn np_chart_dto(
 
     let mut chart =
         NPChart::new(sample_size).map_err(|e| WireError::chart("sample_size", None, &e))?;
-    add_rows(defectives, "defectives", |&d| chart.add_sample(d))?;
+    chart
+        .add_samples(defectives)
+        .map_err(|e| WireError::chart_input("defectives", &e))?;
     let (ucl, cl, lcl) = chart
         .control_limits()
         .ok_or_else(|| WireError::too_few("defectives", 1, 0, "defectives must not be empty"))?;
@@ -1466,9 +1459,7 @@ pub(crate) fn c_chart_dto(defects: &[u64]) -> Result<FixedLimitChartDto, WireErr
     use crate::spc::CChart;
 
     let mut chart = CChart::new();
-    for &c in defects {
-        chart.add_sample(c);
-    }
+    chart.add_samples(defects);
     let (ucl, cl, lcl) = chart
         .control_limits()
         .ok_or_else(|| WireError::too_few("defects", 1, 0, "defects must not be empty"))?;
@@ -1498,7 +1489,9 @@ pub(crate) fn u_chart_dto(
         Some(u) => UChart::with_center(u).map_err(|e| WireError::chart("options", None, &e))?,
         None => UChart::new(),
     };
-    add_rows(raw, "samples", |&(d, u)| chart.add_sample(d, u))?;
+    chart
+        .add_samples(raw)
+        .map_err(|e| WireError::chart_input("samples", &e))?;
     let u_bar = chart
         .u_bar()
         .ok_or_else(|| WireError::too_few("samples", 1, 0, "samples must not be empty"))?;
@@ -4898,7 +4891,9 @@ pub(crate) fn xbar_s_dto(
             .with_sigma(sigma)
             .map_err(|e| WireError::chart("options", None, &e))?;
     }
-    add_rows(&subgroups, "subgroups", |g| chart.add_sample(g))?;
+    chart
+        .add_samples(&subgroups)
+        .map_err(|e| WireError::chart_input("subgroups", &e))?;
     let too_few = || {
         WireError::too_few(
             "subgroups",
@@ -4938,9 +4933,9 @@ pub(crate) fn imr_dto(
             .with_sigma(sigma)
             .map_err(|e| WireError::chart("options", None, &e))?;
     }
-    add_rows(&values, "values", |x| {
-        chart.add_sample(std::slice::from_ref(x))
-    })?;
+    chart
+        .add_samples(&values)
+        .map_err(|e| WireError::chart_input("values", &e))?;
     let n = values.len();
     let too_few = || {
         WireError::too_few(

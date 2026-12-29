@@ -19,7 +19,7 @@
 //!   Chapter 7: Control Charts for Attributes.
 //! - ASTM E2587 — Standard Practice for Use of Control Charts
 
-use super::chart::{ChartInputError, ControlChartError};
+use super::chart::{check_all, ChartInputError, ControlChartError};
 
 /// Fewest samples a Laney chart takes: φ is a mean of moving ranges, and one
 /// moving range is not a spread estimate.
@@ -236,6 +236,21 @@ impl PChart {
         Ok(())
     }
 
+    /// Add several `(defectives, sample_size)` samples, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartInputError::Sample`] with the position and the reason of the
+    /// first sample `add_sample` refuses. The chart is left unchanged.
+    pub fn add_samples(&mut self, samples: &[(u64, u64)]) -> Result<(), ChartInputError> {
+        check_all(samples, |&(d, n)| check_proportion(d, n))?;
+        self.samples.extend_from_slice(samples);
+        self.recompute();
+        Ok(())
+    }
+
     /// The centre line in use — the known p-bar for a chart built
     /// [`with_center`](Self::with_center), otherwise the estimate — or `None`
     /// if no data.
@@ -346,13 +361,23 @@ impl NPChart {
     /// if `defectives` exceeds the chart's sample size. The chart is left
     /// unchanged.
     pub fn add_sample(&mut self, defectives: u64) -> Result<(), ControlChartError> {
-        if defectives > self.sample_size {
-            return Err(ControlChartError::DefectivesExceedSampleSize {
-                defectives,
-                sample_size: self.sample_size,
-            });
-        }
+        check_proportion(defectives, self.sample_size)?;
         self.defective_counts.push(defectives);
+        self.recompute();
+        Ok(())
+    }
+
+    /// Add several samples, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartInputError::Sample`] with the position and the reason of the
+    /// first sample `add_sample` refuses. The chart is left unchanged.
+    pub fn add_samples(&mut self, defectives: &[u64]) -> Result<(), ChartInputError> {
+        check_all(defectives, |&d| check_proportion(d, self.sample_size))?;
+        self.defective_counts.extend_from_slice(defectives);
         self.recompute();
         Ok(())
     }
@@ -440,6 +465,14 @@ impl CChart {
     /// Add a defect count for one inspection unit.
     pub fn add_sample(&mut self, defects: u64) {
         self.defect_counts.push(defects);
+        self.recompute();
+    }
+
+    /// Add several samples, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    pub fn add_samples(&mut self, defects: &[u64]) {
+        self.defect_counts.extend_from_slice(defects);
         self.recompute();
     }
 
@@ -561,6 +594,21 @@ impl UChart {
     ) -> Result<(), ControlChartError> {
         check_units(units_inspected)?;
         self.samples.push((defects, units_inspected));
+        self.recompute();
+        Ok(())
+    }
+
+    /// Add several `(defects, units_inspected)` samples, computing the chart once: the same result as
+    /// [`add_sample`](Self::add_sample) on each, without a computation per
+    /// sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartInputError::Sample`] with the position and the reason of the
+    /// first sample `add_sample` refuses. The chart is left unchanged.
+    pub fn add_samples(&mut self, samples: &[(u64, f64)]) -> Result<(), ChartInputError> {
+        check_all(samples, |&(_, units)| check_units(units))?;
+        self.samples.extend_from_slice(samples);
         self.recompute();
         Ok(())
     }
