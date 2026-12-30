@@ -17,7 +17,7 @@
 
 use super::forecast::{
     first_passage, one_step_mse, passage_arguments, residuals, valid_level, with_intervals,
-    FirstPassage, InnovationWeights, SmoothingForecast,
+    FirstPassage, InnovationWeights, PassageOf, SmoothingForecast,
 };
 
 /// Result of simple exponential smoothing at each time step.
@@ -76,8 +76,9 @@ impl SesResult {
         }
     }
 
-    /// When the forecast total over steps 1, 2, … first reaches `threshold`
-    /// (non-zero; from below when positive, from above when negative), over
+    /// When the series, or its total over steps 1, 2, … -- `of` says which --
+    /// first reaches `threshold` (from the side the last observation is on; a
+    /// total from 0, so its threshold is not 0), over
     /// `paths` simulated futures of the fitted model seeded with `seed`, within
     /// `horizon` steps -- with the `quantiles` (each in (0, 1]) of that time
     /// ([`FirstPassage`]). `data` is the series smoothed (for σ). `None` when
@@ -88,12 +89,13 @@ impl SesResult {
         &self,
         data: &[f64],
         horizon: usize,
+        of: PassageOf,
         threshold: f64,
         quantiles: &[f64],
         paths: usize,
         seed: u64,
     ) -> Option<FirstPassage> {
-        if !passage_arguments(horizon, threshold, quantiles, paths) {
+        if !passage_arguments(horizon, of, threshold, quantiles, paths) {
             return None;
         }
         let mse = one_step_mse(data, &self.fitted, Self::FIRST_ERROR)?;
@@ -102,6 +104,8 @@ impl SesResult {
             &means,
             mse,
             self.weights(),
+            of,
+            *data.last()?,
             threshold,
             quantiles,
             paths,

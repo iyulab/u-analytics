@@ -8,6 +8,16 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: `crossing` of `exponential_smoothing` says what it follows, in a required `of`: `"value"` (when the
+  series itself is at the threshold) or `"total"` (when the steps from now on add up to it, which is what it always did).
+  Without it, a question about the value was answered with the time of the total. For the previous result add
+  `of: "total"`. `first_passage` in the result carries `of` too. A `value` is reached from the side the last observation
+  is on, and its threshold may be 0.
+  - Rust: `first_passage` of `SesResult`, `HoltResult` and `HoltWintersResult` takes a `PassageOf` after the horizon, and `FirstPassage` has `of`.
+  - .NET: `Crossing` and `FirstPassage` start with a `PassageOf`.
+
 ### Added
 
 - `add_samples` on every control chart that has `add_sample` (`XBarRChart`, `XBarSChart`, `IndividualMRChart`, `PChart`, `NPChart`, `CChart`,

@@ -4230,6 +4230,12 @@ pub(crate) const SEASONALITIES: [(&str, crate::smoothing::Seasonality); 2] = [
     ),
 ];
 
+/// What a `crossing` follows, its `of`.
+pub(crate) const PASSAGES: [(&str, crate::smoothing::PassageOf); 2] = [
+    ("value", crate::smoothing::PassageOf::Value),
+    ("total", crate::smoothing::PassageOf::Total),
+];
+
 /// Most steps a forecast reaches.
 pub(crate) const MAX_HORIZON: f64 = 100_000.0;
 
@@ -4287,23 +4293,32 @@ pub(crate) struct SmoothingInputDto {
     #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
     pub(crate) level: Option<f64>,
-    /// When the forecast total reaches a level (the result's `first_passage`);
-    /// needs a `horizon` of at least 1 and additive errors (not multiplicative
+    /// When the series, or its total from now on, reaches a level (the
+    /// result's `first_passage`); needs a `horizon` of at least 1 and additive errors (not multiplicative
     /// seasonality). Omitted: not computed.
     #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional))]
     pub(crate) crossing: Option<CrossingInputDto>,
 }
 
-/// The level a forecast total is followed to, and how.
+/// The level the series or its total is followed to, and how.
 #[derive(Deserialize)]
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
 #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "wasm", tsify(missing_as_null))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CrossingInputDto {
-    /// The level the total over steps 1, 2, … reaches, non-zero: from below
-    /// when positive (a quantity consumed), from above when negative.
+    /// `value`: when the series itself is at `threshold` (a flow falling to its
+    /// limit). `total`: when the sum of the steps from now on amounts to it (a
+    /// stock consumed).
+    #[cfg_attr(feature = "wasm", tsify(type = "\"value\" | \"total\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::passage_of")
+    )]
+    pub(crate) of: String,
+    /// The level: reached from the side the last observation is on, for a
+    /// `total` from 0 (so not 0).
     pub(crate) threshold: f64,
     /// Quantiles of the time it is reached, each in (0, 1]. Omitted:
     /// `[0.1, 0.5, 0.9]`.
@@ -4374,13 +4389,20 @@ pub(crate) struct PassageQuantileDto {
     pub(crate) time: Option<f64>,
 }
 
-/// When the forecast total first reaches the requested level, over simulated
+/// When the series or its total first reaches the requested level, over simulated
 /// futures of the fitted model.
 #[derive(Serialize, Debug)]
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
 #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "wasm", tsify(missing_as_null))]
 pub(crate) struct FirstPassageDto {
+    /// What was followed, as asked.
+    #[cfg_attr(feature = "wasm", tsify(type = "\"value\" | \"total\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::passage_of")
+    )]
+    pub(crate) of: &'static str,
     pub(crate) threshold: f64,
     /// Share of the futures that reach it within the horizon.
     pub(crate) probability: f64,
@@ -4442,8 +4464,9 @@ const MAX_PASSAGE_PATHS: f64 = 1_000_000.0;
 /// second of work.
 const MAX_PASSAGE_STEPS: f64 = 1e9;
 
-/// A `crossing` request, checked: `(threshold, quantiles, paths, seed)`.
+/// A `crossing` request, checked.
 struct Crossing {
+    of: crate::smoothing::PassageOf,
     threshold: f64,
     quantiles: Vec<f64>,
     paths: usize,
@@ -4451,11 +4474,12 @@ struct Crossing {
 }
 
 fn crossing_of(input: &CrossingInputDto, horizon: usize) -> Result<Crossing, WireError> {
-    if input.threshold == 0.0 {
+    let of = named("crossing.of", &input.of, &PASSAGES)?;
+    if of == crate::smoothing::PassageOf::Total && input.threshold == 0.0 {
         return Err(WireError::new(
             code::INVALID_OPTION,
             None,
-            "crossing.threshold must not be 0: the total starts there".to_string(),
+            "crossing.threshold must not be 0 for a total, which starts there".to_string(),
         )
         .about("crossing.threshold"));
     }
@@ -4522,6 +4546,7 @@ fn crossing_of(input: &CrossingInputDto, horizon: usize) -> Result<Crossing, Wir
         }
     };
     Ok(Crossing {
+        of,
         threshold: input.threshold,
         quantiles,
         paths,
@@ -4531,6 +4556,11 @@ fn crossing_of(input: &CrossingInputDto, horizon: usize) -> Result<Crossing, Wir
 
 fn first_passage_dto(fp: crate::smoothing::FirstPassage) -> FirstPassageDto {
     FirstPassageDto {
+        of: PASSAGES
+            .iter()
+            .find(|(_, of)| *of == fp.of)
+            .map(|(name, _)| *name)
+            .expect("PASSAGES lists every variant"),
         threshold: fp.threshold,
         probability: fp.probability,
         paths: fp.paths,
@@ -4641,8 +4671,16 @@ pub(crate) fn exponential_smoothing_dto(
             let r = smoother.smooth(&data).expect("data is not empty");
             let residuals = r.residuals(&data);
             let first_passage = passage(crossing.as_ref().map(|c| {
-                r.first_passage(&data, horizon, c.threshold, &c.quantiles, c.paths, c.seed)
-                    .expect("crossing checked above; additive errors")
+                r.first_passage(
+                    &data,
+                    horizon,
+                    c.of,
+                    c.threshold,
+                    &c.quantiles,
+                    c.paths,
+                    c.seed,
+                )
+                .expect("crossing checked above; additive errors")
             }));
             Ok(SmoothingDto {
                 alpha: r.alpha,
@@ -4675,8 +4713,16 @@ pub(crate) fn exponential_smoothing_dto(
                 .expect("at least two values");
             let residuals = r.residuals(&data);
             let first_passage = passage(crossing.as_ref().map(|c| {
-                r.first_passage(&data, horizon, c.threshold, &c.quantiles, c.paths, c.seed)
-                    .expect("crossing checked above; additive errors")
+                r.first_passage(
+                    &data,
+                    horizon,
+                    c.of,
+                    c.threshold,
+                    &c.quantiles,
+                    c.paths,
+                    c.seed,
+                )
+                .expect("crossing checked above; additive errors")
             }));
             Ok(SmoothingDto {
                 alpha: r.alpha,
@@ -4738,8 +4784,16 @@ pub(crate) fn exponential_smoothing_dto(
                 .expect("two cycles of data, positive when multiplicative");
             let residuals = r.residuals(&data);
             let first_passage = passage(crossing.as_ref().map(|c| {
-                r.first_passage(&data, horizon, c.threshold, &c.quantiles, c.paths, c.seed)
-                    .expect("crossing checked above; additive errors")
+                r.first_passage(
+                    &data,
+                    horizon,
+                    c.of,
+                    c.threshold,
+                    &c.quantiles,
+                    c.paths,
+                    c.seed,
+                )
+                .expect("crossing checked above; additive errors")
             }));
             Ok(SmoothingDto {
                 alpha: r.alpha,
@@ -9307,6 +9361,11 @@ pub(crate) mod card_schema {
 
     pub(crate) fn smoothing_method(_: &mut SchemaGenerator) -> Schema {
         names(&super::SMOOTHING_METHODS)
+    }
+
+    /// `crossing.of`.
+    pub(crate) fn passage_of(_: &mut SchemaGenerator) -> Schema {
+        names(&super::PASSAGES)
     }
 
     /// `exponential_smoothing`'s optional `seasonality`.

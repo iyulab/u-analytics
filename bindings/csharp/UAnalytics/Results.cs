@@ -794,6 +794,16 @@ public enum SmoothingMethod
     [JsonStringEnumMemberName("holt_winters")] HoltWinters,
 }
 
+/// <summary>What a <see cref="Crossing"/> follows to its level.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PassageOf>))]
+public enum PassageOf
+{
+    /// <summary>The series itself: when a reading first is at the level.</summary>
+    [JsonStringEnumMemberName("value")] Value,
+    /// <summary>The total from now on: when the steps add up to the level.</summary>
+    [JsonStringEnumMemberName("total")] Total,
+}
+
 /// <summary>How a Holt-Winters season combines with level and trend.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<Seasonality>))]
 public enum Seasonality
@@ -827,10 +837,10 @@ public sealed record SmoothingForecast(int Step, double Mean, ConfidenceInterval
 public sealed record CumulativeForecast(double Mean, ConfidenceInterval? Prediction);
 
 /// <summary>
-/// When the forecast total first reaches <see cref="Threshold"/>, over <see cref="Paths"/> simulated
+/// When the series or its total (<see cref="Of"/>) first reaches <see cref="Threshold"/>, over <see cref="Paths"/> simulated
 /// futures of the fitted model: the share that reach it within the horizon and the quantiles of the time.
 /// </summary>
-public sealed record FirstPassage(double Threshold, double Probability, int Paths, IReadOnlyList<PassageQuantile> Quantiles);
+public sealed record FirstPassage(PassageOf Of, double Threshold, double Probability, int Paths, IReadOnlyList<PassageQuantile> Quantiles);
 
 /// <summary>
 /// The time (steps after the last observation, interpolated within the step) by which a share
@@ -839,12 +849,12 @@ public sealed record FirstPassage(double Threshold, double Probability, int Path
 public sealed record PassageQuantile(double Q, double? Time);
 
 /// <summary>
-/// A level for <see cref="AnalyticsClient.ExponentialSmoothing"/> to follow the forecast total to:
-/// non-zero (reached from below when positive, from above when negative), the quantiles of the time
+/// A level for <see cref="AnalyticsClient.ExponentialSmoothing"/> to follow the series itself or its total to
+/// (<see cref="Of"/>): reached from the side the last observation is on, a total from 0 (so not 0); the quantiles of the time
 /// (each in (0, 1]; <c>null</c> takes 0.1, 0.5, 0.9), the futures simulated (1 to 1 000 000;
 /// <c>null</c> takes 10 000) and their seed (<c>null</c> takes 0).
 /// </summary>
-public sealed record Crossing(double Threshold, IReadOnlyList<double>? Quantiles = null, int? Paths = null, long? Seed = null);
+public sealed record Crossing(PassageOf Of, double Threshold, IReadOnlyList<double>? Quantiles = null, int? Paths = null, long? Seed = null);
 
 /// <summary>
 /// Exponential smoothing: the constants used (<c>null</c> where the method has none) and the

@@ -203,6 +203,7 @@
         "beta": {},
         "crossing": {
           "properties": {
+            "of": {},
             "paths": {},
             "quantiles": {},
             "seed": {},

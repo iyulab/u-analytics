@@ -30,7 +30,8 @@
 //! (the variance of an aggregated forecast, Hyndman et al. 2008, chapter 6) -- wider than
 //! the sum of the marginal variances, narrower than the sum of the marginal
 //! interval widths. [`first_passage`] simulates the same innovations to give
-//! the distribution of the time the cumulative path first reaches a level.
+//! the distribution of the time the series, or its cumulative path, first
+//! reaches a level ([`PassageOf`]).
 //!
 //! # Reference
 //!
@@ -133,10 +134,23 @@ pub(crate) fn valid_level(level: f64) -> bool {
     level > 0.0 && level < 1.0
 }
 
-/// The arguments [`first_passage`] takes: some steps, a non-zero finite
-/// level, quantiles in (0, 1], at least one future.
+/// What is followed to a level: the two answer different questions, and one is
+/// easily taken for the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassageOf {
+    /// The series itself: when a reading first is at the level (a flow falling
+    /// to its limit).
+    Value,
+    /// The total over steps 1, 2, …: when what accumulates from now on amounts
+    /// to the level (a stock consumed, a budget spent).
+    Total,
+}
+
+/// The arguments [`first_passage`] takes: some steps, a finite level (not 0
+/// for a total, which starts there), quantiles in (0, 1], at least one future.
 pub(crate) fn passage_arguments(
     horizon: usize,
+    of: PassageOf,
     threshold: f64,
     quantiles: &[f64],
     paths: usize,
@@ -144,25 +158,26 @@ pub(crate) fn passage_arguments(
     horizon > 0
         && paths > 0
         && threshold.is_finite()
-        && threshold != 0.0
+        && (of == PassageOf::Value || threshold != 0.0)
         && quantiles.iter().all(|&q| q > 0.0 && q <= 1.0)
 }
 
-/// When the forecast total first reaches a level: over simulated futures of
-/// the fitted model ([`SesResult::first_passage`](super::SesResult::first_passage) and the
+/// When the series or its total first reaches a level: over simulated futures
+/// of the fitted model ([`SesResult::first_passage`](super::SesResult::first_passage) and the
 /// same method of the other additive smoothers).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FirstPassage {
-    /// The level the total over steps 1, 2, … reaches: from below when
-    /// positive, from above when negative.
+    /// What was followed.
+    pub of: PassageOf,
+    /// The level reached: from the side the last observation is on, for a
+    /// total from 0.
     pub threshold: f64,
-    /// Share of the simulated futures whose total reaches it within the
-    /// horizon.
+    /// Share of the simulated futures that reach it within the horizon.
     pub probability: f64,
     /// `(q, time)` for each quantile asked: the time, in steps after the last
     /// observation, by which a share `q` of the futures has reached the level
-    /// -- interpolated within the step it is reached in (the total is taken to
-    /// grow evenly through a step). `None` when fewer than that share reach it
+    /// -- interpolated within the step it is reached in (the path is taken to
+    /// be straight through a step). `None` when fewer than that share reach it
     /// within the horizon.
     pub quantiles: Vec<(f64, Option<f64>)>,
     /// The number of futures simulated.
@@ -197,7 +212,9 @@ impl InnovationWeights {
 /// Simulates `paths` futures of an additive smoother over `means.len()` steps
 /// -- step h is `means[h−1] + ε_h + Σ_{j<h} c_j ε_{h−j}` with independent
 /// `ε ~ N(0, mse)` drawn from a generator seeded with `seed` -- and reports
-/// when each one's running total first reaches `threshold` (non-zero).
+/// when each one's path first reaches `threshold`. The path is the steps
+/// themselves, from `last` (the last observation), or their running total, from
+/// 0. A value already at the level has reached it at time 0.
 /// Quantiles are the inverse empirical distribution of those times, a future
 /// that never reaches it counting as later than every horizon.
 ///
@@ -205,10 +222,13 @@ impl InnovationWeights {
 /// weighted sum of the earlier innovations is `a·S₀ + b·S₁ + g·R`, where
 /// `S₀ = Σ_{t<h} ε_t`, `S₁ = Σ_{t<h} (h − t) ε_t` and `R` sums the innovations
 /// a whole number of periods back -- each updated in constant time a step.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn first_passage(
     means: &[f64],
     mse: f64,
     weights: InnovationWeights,
+    of: PassageOf,
+    last: f64,
     threshold: f64,
     quantiles: &[f64],
     paths: usize,
@@ -225,11 +245,15 @@ pub(crate) fn first_passage(
     // σ = 0 (a perfect fit): every future is the point forecast.
     let noise = (mse > 0.0).then(|| Normal::new(0.0, mse.sqrt()).expect("a finite, positive σ"));
     let mut rng = u_numflow::random::create_rng(seed);
-    let reached = |total: f64| {
-        if threshold > 0.0 {
-            total >= threshold
+    let start = match of {
+        PassageOf::Value => last,
+        PassageOf::Total => 0.0,
+    };
+    let reached = |at: f64| {
+        if threshold > start {
+            at >= threshold
         } else {
-            total <= threshold
+            at <= threshold
         }
     };
     // Innovations a whole number of periods apart, by residue.
@@ -244,9 +268,16 @@ pub(crate) fn first_passage(
             .collect();
         let (mut s0, mut s1) = (0.0_f64, 0.0_f64);
         by_residue.iter_mut().for_each(|r| *r = 0.0);
-        let mut total = 0.0_f64;
-        let mut time = f64::INFINITY;
+        let mut at = start;
+        let mut time = if threshold == start {
+            0.0
+        } else {
+            f64::INFINITY
+        };
         for h in 0..horizon {
+            if time.is_finite() {
+                break;
+            }
             // Step h+1: s0 = Σ_{t≤h} ε_t, s1 = Σ_{t≤h} (h+1−t) ε_t over the
             // earlier steps t = 1..=h (zero-based t < h here).
             let earlier_season = if m > 0 { by_residue[h % m] } else { 0.0 };
@@ -256,14 +287,16 @@ pub(crate) fn first_passage(
             if m > 0 {
                 by_residue[h % m] += draws[h];
             }
-            let next = total + means[h] + error;
+            let next = match of {
+                PassageOf::Value => means[h] + error,
+                PassageOf::Total => at + means[h] + error,
+            };
             if reached(next) {
-                // The share of step h+1 the total needs to reach the level.
-                let fraction = ((threshold - total) / (next - total)).clamp(0.0, 1.0);
+                // The share of step h+1 the path needs to reach the level.
+                let fraction = ((threshold - at) / (next - at)).clamp(0.0, 1.0);
                 time = h as f64 + fraction;
-                break;
             }
-            total = next;
+            at = next;
         }
         times.push(time);
     }
@@ -279,6 +312,7 @@ pub(crate) fn first_passage(
         })
         .collect();
     FirstPassage {
+        of,
         threshold,
         probability: crossed as f64 / paths as f64,
         quantiles,
@@ -620,17 +654,47 @@ mod cumulative {
     #[test]
     fn without_noise_the_level_is_reached_when_the_forecast_total_reaches_it() {
         // 760 a step, a level of 4 820: 6 whole steps (4 560) and 260/760 of the 7th.
-        let fp = first_passage(&[760.0; 10], 0.0, SES_03, 4820.0, &[0.1, 0.5, 0.9], 50, 1);
+        let fp = first_passage(
+            &[760.0; 10],
+            0.0,
+            SES_03,
+            PassageOf::Total,
+            0.0,
+            4820.0,
+            &[0.1, 0.5, 0.9],
+            50,
+            1,
+        );
         assert_eq!(fp.probability, 1.0);
         for (_, t) in &fp.quantiles {
             assert!((t.expect("reached") - (6.0 + 260.0 / 760.0)).abs() < 1e-12);
         }
         // Never reached within the horizon: no time.
-        let fp = first_passage(&[760.0; 5], 0.0, SES_03, 4820.0, &[0.5], 10, 1);
+        let fp = first_passage(
+            &[760.0; 5],
+            0.0,
+            SES_03,
+            PassageOf::Total,
+            0.0,
+            4820.0,
+            &[0.5],
+            10,
+            1,
+        );
         assert_eq!(fp.probability, 0.0);
         assert_eq!(fp.quantiles, vec![(0.5, None)]);
         // A negative level is reached from above.
-        let fp = first_passage(&[-2.0; 5], 0.0, SES_03, -5.0, &[0.5], 10, 1);
+        let fp = first_passage(
+            &[-2.0; 5],
+            0.0,
+            SES_03,
+            PassageOf::Total,
+            0.0,
+            -5.0,
+            &[0.5],
+            10,
+            1,
+        );
         assert!((fp.quantiles[0].1.expect("reached") - 2.5).abs() < 1e-12);
     }
 
@@ -667,11 +731,56 @@ mod cumulative {
     }
 
     #[test]
+    fn without_noise_a_value_reaches_the_level_between_two_steps() {
+        let at = |last: f64, means: &[f64], level: f64| {
+            let of = PassageOf::Value;
+            let fp = first_passage(means, 0.0, SES_03, of, last, level, &[0.5], 10, 1);
+            assert_eq!((fp.of, fp.threshold), (of, level));
+            fp.quantiles[0].1
+        };
+        // Falling from 10 by 2 a step: 5 is half way through the third step,
+        // though the total of the steps is past 5 within the first.
+        let falling = [8.0, 6.0, 4.0, 2.0, 0.0, -2.0];
+        assert_eq!(at(10.0, &falling, 5.0), Some(2.5));
+        // Zero is a level like any other, and so is one below it.
+        assert_eq!(at(10.0, &falling, 0.0), Some(5.0));
+        assert_eq!(at(10.0, &falling, -1.0), Some(5.5));
+        // Rising to a level above; one on the other side is never reached.
+        assert_eq!(at(1.0, &[2.0, 3.0, 4.0], 3.5), Some(2.5));
+        assert_eq!(at(10.0, &falling, 11.0), None);
+        // Already there.
+        assert_eq!(at(10.0, &falling, 10.0), Some(0.0));
+    }
+
+    #[test]
+    fn a_value_passes_as_a_random_walk_does() {
+        // Level weight 1 makes the series a random walk: by reflection the
+        // chance of having been at a level d away by step n is 2(1 - Φ(d/√n)),
+        // a little less when looked at only at the steps (Siegmund: d + 0.5826).
+        let walk = InnovationWeights {
+            level: 1.0,
+            slope: 0.0,
+            season: 0.0,
+            period: 1,
+        };
+        let of = PassageOf::Value;
+        let fp = first_passage(&[0.0; 100], 1.0, walk, of, 0.0, -10.0, &[0.5], 20_000, 3);
+        let want = 2.0 * (1.0 - u_numflow::special::standard_normal_cdf(1.05826));
+        assert!(
+            (fp.probability - want).abs() < 0.015,
+            "{} vs {want}",
+            fp.probability
+        );
+    }
+
+    #[test]
     fn the_same_seed_gives_the_same_times_and_the_median_sits_near_the_mean_path() {
         let a = first_passage(
             &[760.0; 12],
             400.0,
             SES_03,
+            PassageOf::Total,
+            0.0,
             4820.0,
             &[0.1, 0.5, 0.9],
             4000,
@@ -681,6 +790,8 @@ mod cumulative {
             &[760.0; 12],
             400.0,
             SES_03,
+            PassageOf::Total,
+            0.0,
             4820.0,
             &[0.1, 0.5, 0.9],
             4000,
@@ -741,7 +852,7 @@ mod cumulative {
         want.sort_by(f64::total_cmp);
         // (r − ½)/300 ranks to r exactly (r/300 · 300 may round up to r + 1).
         let qs: Vec<f64> = (1..=300).map(|r| (r as f64 - 0.5) / 300.0).collect();
-        let got = first_passage(&means, 9.0, hw, 250.0, &qs, 300, 5);
+        let got = first_passage(&means, 9.0, hw, PassageOf::Total, 0.0, 250.0, &qs, 300, 5);
         for ((_, t), w) in got.quantiles.iter().zip(&want) {
             match t {
                 Some(t) => assert!((t - w).abs() < 1e-9, "{t} vs {w}"),

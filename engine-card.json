@@ -4075,7 +4075,7 @@
     },
     {
       "id": "exponential_smoothing",
-      "summary": "Exponential smoothing of a series -- simple (level), Holt (level and trend) or Holt-Winters (level, trend and additive or multiplicative season), each smoothing constant given or estimated by least squares of the one-step errors: the constants, the components, one-step fitted values and residuals, and forecasts with the prediction intervals of the additive-error state-space model.",
+      "summary": "Exponential smoothing of a series -- simple (level), Holt (level and trend) or Holt-Winters (level, trend and additive or multiplicative season), each smoothing constant given or estimated by least squares of the one-step errors: the constants, the components, one-step fitted values and residuals, and forecasts with the prediction intervals of the additive-error state-space model. With crossing, when the series itself (of: value) or its total from now on (of: total) first reaches a threshold.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/exponential_smoothing.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"

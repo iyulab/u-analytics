@@ -817,8 +817,16 @@
     },
     "CrossingInputDto": {
       "additionalProperties": false,
-      "description": "The level a forecast total is followed to, and how.",
+      "description": "The level the series or its total is followed to, and how.",
       "properties": {
+        "of": {
+          "description": "`value`: when the series itself is at `threshold` (a flow falling to its\nlimit). `total`: when the sum of the steps from now on amounts to it (a\nstock consumed).",
+          "enum": [
+            "value",
+            "total"
+          ],
+          "type": "string"
+        },
         "paths": {
           "description": "Futures simulated, 1 to 1 000 000 and at most 10^9 / `horizon`.\nOmitted: 10 000 (or that most, when fewer).",
           "type": [
@@ -846,12 +854,13 @@
           ]
         },
         "threshold": {
-          "description": "The level the total over steps 1, 2, … reaches, non-zero: from below\nwhen positive (a quantity consumed), from above when negative.",
+          "description": "The level: reached from the side the last observation is on, for a\n`total` from 0 (so not 0).",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
+        "of",
         "threshold"
       ],
       "type": "object"
@@ -1293,8 +1302,16 @@
       "type": "object"
     },
     "FirstPassageDto": {
-      "description": "When the forecast total first reaches the requested level, over simulated\nfutures of the fitted model.",
+      "description": "When the series or its total first reaches the requested level, over simulated\nfutures of the fitted model.",
       "properties": {
+        "of": {
+          "description": "What was followed, as asked.",
+          "enum": [
+            "value",
+            "total"
+          ],
+          "type": "string"
+        },
         "paths": {
           "format": "uint",
           "minimum": 0,
@@ -1317,6 +1334,7 @@
         }
       },
       "required": [
+        "of",
         "threshold",
         "probability",
         "paths",
@@ -3751,7 +3769,7 @@
               "type": "null"
             }
           ],
-          "description": "When the forecast total reaches a level (the result's `first_passage`);\nneeds a `horizon` of at least 1 and additive errors (not multiplicative\nseasonality). Omitted: not computed."
+          "description": "When the series, or its total from now on, reaches a level (the\nresult's `first_passage`); needs a `horizon` of at least 1 and additive errors (not multiplicative\nseasonality). Omitted: not computed."
         },
         "data": {
           "items": {
