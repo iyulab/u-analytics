@@ -71,6 +71,7 @@ impl SesResult {
         InnovationWeights {
             level: self.alpha,
             slope: 0.0,
+            damping: 1.0,
             season: 0.0,
             period: 0,
         }

@@ -132,6 +132,7 @@ impl HoltWintersResult {
         InnovationWeights {
             level: self.alpha,
             slope: self.alpha * self.beta,
+            damping: 1.0,
             season: self.gamma * (1.0 - self.alpha),
             period: self.period,
         }

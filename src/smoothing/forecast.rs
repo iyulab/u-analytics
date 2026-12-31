@@ -192,15 +192,26 @@ pub struct FirstPassage {
 pub(crate) struct InnovationWeights {
     pub(crate) level: f64,
     pub(crate) slope: f64,
+    /// `φ`: a slope counts `φ + φ² + … + φ^j` steps after `j`; `1`: `j` steps.
+    pub(crate) damping: f64,
     pub(crate) season: f64,
     /// `0`: no season.
     pub(crate) period: usize,
 }
 
 impl InnovationWeights {
+    /// How many times its slope a trend has moved after `j` steps.
+    pub(crate) fn steps_of_slope(&self, j: usize) -> f64 {
+        if self.damping == 1.0 {
+            j as f64
+        } else {
+            self.damping * (1.0 - self.damping.powf(j as f64)) / (1.0 - self.damping)
+        }
+    }
+
     pub(crate) fn c(&self, j: usize) -> f64 {
         self.level
-            + self.slope * j as f64
+            + self.slope * self.steps_of_slope(j)
             + if self.period > 0 && j % self.period == 0 {
                 self.season
             } else {
@@ -221,7 +232,8 @@ impl InnovationWeights {
 /// `O(paths · H)` for `H` steps: with `c_j = a + b·j + g·[j mod m = 0]` the
 /// weighted sum of the earlier innovations is `a·S₀ + b·S₁ + g·R`, where
 /// `S₀ = Σ_{t<h} ε_t`, `S₁ = Σ_{t<h} (h − t) ε_t` and `R` sums the innovations
-/// a whole number of periods back -- each updated in constant time a step.
+/// a whole number of periods back -- each updated in constant time a step. With
+/// a damped slope `S₁` weighs an innovation by `φ + … + φ^{h−t}` instead.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn first_passage(
     means: &[f64],
@@ -239,6 +251,7 @@ pub(crate) fn first_passage(
     let InnovationWeights {
         level: a,
         slope: b,
+        damping,
         season: g,
         period: m,
     } = weights;
@@ -283,7 +296,7 @@ pub(crate) fn first_passage(
             let earlier_season = if m > 0 { by_residue[h % m] } else { 0.0 };
             let error = draws[h] + a * s0 + b * s1 + g * earlier_season;
             s0 += draws[h];
-            s1 += s0;
+            s1 = damping * (s1 + s0);
             if m > 0 {
                 by_residue[h % m] += draws[h];
             }
@@ -594,6 +607,7 @@ mod cumulative {
     const SES_03: InnovationWeights = InnovationWeights {
         level: 0.3,
         slope: 0.0,
+        damping: 1.0,
         season: 0.0,
         period: 0,
     };
@@ -760,6 +774,7 @@ mod cumulative {
         let walk = InnovationWeights {
             level: 1.0,
             slope: 0.0,
+            damping: 1.0,
             season: 0.0,
             period: 1,
         };
@@ -844,6 +859,7 @@ mod cumulative {
         let hw = InnovationWeights {
             level: 0.3,
             slope: 0.03,
+            damping: 1.0,
             season: 0.14,
             period: 4,
         };

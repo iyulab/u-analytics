@@ -52,11 +52,13 @@
 //!   Moving Averages", *Management Science* 6(3), pp. 324-342.
 
 mod estimate;
+mod ets;
 mod forecast;
 mod holt;
 mod holt_winters;
 mod ses;
 
+pub use ets::{EtsModel, EtsResult, Trend};
 pub use forecast::{FirstPassage, PassageOf, SmoothingForecast};
 
 pub use holt::{HoltLinear, HoltResult};
