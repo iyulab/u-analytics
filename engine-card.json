@@ -47,6 +47,7 @@
       "summary": "An X-bar R chart of subgroups: centre lines and 3-sigma limits of the means and ranges, the short-term sigma (R-bar / d2), each point's violations and whether the process is in control. Run tests: the 3-sigma test alone unless options.rules names a set (western_electric, nelson) or lists tests.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/xbar_r_chart.input",
+        "arguments": ["data", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -95,6 +96,7 @@
       "summary": "An X-bar S chart of subgroups: limits of the means and standard deviations, the short-term sigma (S-bar / c4), each point's violations and whether the process is in control. Run tests: the 3-sigma test alone unless options.rules names a set (western_electric, nelson) or lists tests.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/xbar_s_chart.input",
+        "arguments": ["data", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -143,6 +145,7 @@
       "summary": "An individuals and moving range chart of single values: limits of the values and moving ranges, each point's violations and whether the process is in control. Run tests: the 3-sigma test alone unless options.rules names a set (western_electric, nelson) or lists tests.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/imr_chart.input",
+        "arguments": ["values", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -191,6 +194,7 @@
       "summary": "A variable-aim (deviation from nominal) chart for a process that runs in groups: each value minus its group's target, charted on one individuals and moving range chart centred at 0, with the sigma of the deviations estimated or fixed, each point's group and violations and whether the process is in control. Run tests: the 3-sigma test alone unless options.rules names a set or lists tests.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/short_run_deviation_chart.input",
+        "arguments": ["values", "groups", "targets", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -253,6 +257,7 @@
       "summary": "A standardized (Z-MR) chart for a process that runs in groups: each value minus its group's target over its group's spread (given, or estimated from the moving ranges of the group's own successive values), charted on one individuals and moving range chart centred at 0 with sigma 1 (limits +/-3), with each group's spread, each point's group and violations and whether the process is in control. Run tests: the 3-sigma test alone unless options.rules names a set or lists tests.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/short_run_standardized_chart.input",
+        "arguments": ["values", "groups", "targets", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -315,6 +320,7 @@
       "summary": "A standardized P chart for a process that runs in groups: each sample's proportion defective against the proportion of its own group (given, or the group's total defectives over its total inspected), with each point's own-group centre, limits and standardized value z, the dispersion factor phi (1, given, or estimated from moving ranges within groups), and whether the process is in control.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/short_run_p_chart.input",
+        "arguments": ["samples", "groups", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -385,6 +391,7 @@
       "summary": "A standardized U chart for a process that runs in groups: each sample's defect rate against the rate of its own group (given, or the group's total defects over its total units), with each point's own-group centre, limits and standardized value z, the dispersion factor phi (1, given, or estimated from moving ranges within groups), and whether the process is in control.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/short_run_u_chart.input",
+        "arguments": ["samples", "groups", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -432,6 +439,7 @@
       "summary": "A Hotelling T-squared chart for individual observations of correlated variables, Phase I: T-squared of every row of the data against its mean and covariance, the exact upper control limit (a scaled Beta quantile, valid for small samples) at the false-alarm probability alpha, the rows that signal, and the estimates a Phase II chart monitors against.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/hotelling_phase_i.input",
+        "arguments": ["data", "alpha"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -514,6 +522,7 @@
       "summary": "A Hotelling T-squared chart for individual observations of correlated variables, Phase II: T-squared of new observations against the mean and covariance of the in-control process (the estimates of a Phase I chart) with the exact upper control limit (a scaled F quantile) at the false-alarm probability alpha, and the observations that signal.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/hotelling_phase_ii.input",
+        "arguments": ["observations", "reference", "alpha"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -588,6 +597,7 @@
       "summary": "A Hotelling T-squared chart for subgroups of correlated variables, Phase I: T-squared of every subgroup mean against the grand mean with the covariance pooled within the subgroups, the F-based upper control limit at the false-alarm probability alpha, the subgroups that signal, and the estimates a Phase II chart monitors against.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/hotelling_subgroup_phase_i.input",
+        "arguments": ["subgroups", "alpha"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -654,6 +664,7 @@
       "summary": "A Hotelling T-squared chart for subgroups of correlated variables, Phase II: T-squared of new subgroup means against the grand mean and pooled covariance of the in-control process (the estimates of a Phase I chart) with the F-based upper control limit at the false-alarm probability alpha, and the subgroups that signal.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/hotelling_subgroup_phase_ii.input",
+        "arguments": ["subgroups", "reference", "alpha"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -712,6 +723,7 @@
       "summary": "Which variable moved after a Hotelling T-squared signal: what each variable contributes to the T-squared of one observation against the mean and covariance of the in-control process (the estimates of a Phase I chart), as drop_one (T-squared minus the T-squared of the other variables), a signed z of the same deviation, and the variable's own unconditional squared distance. A ranking, not a test.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/hotelling_contributions.input",
+        "arguments": ["observation", "reference"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -770,6 +782,7 @@
       "summary": "Which variable moved after a Hotelling T-squared signal of a subgroup: the contributions of one subgroup mean to n times its squared Mahalanobis distance against the grand mean and pooled covariance (the estimates of a subgroup Phase I chart), as drop_one, a signed z and unconditional, with the subgroup size as the factor. A ranking, not a test.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/hotelling_subgroup_contributions.input",
+        "arguments": ["subgroup_mean", "reference"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -836,6 +849,7 @@
       "summary": "The run tests a series breaks against control limits the caller supplies, point by point. Run tests: the 3-sigma test alone unless options.rules names a set (western_electric, nelson) or lists tests.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/run_rules.input",
+        "arguments": ["values", "limits", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -885,6 +899,7 @@
       "summary": "A P chart of (defectives, sample size) pairs: the proportion defective with limits per sample size, from the data or a Phase I p-bar.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/p_chart.input",
+        "arguments": ["samples", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -934,6 +949,7 @@
       "summary": "A Laney P' chart of (defectives, sample size) pairs: P chart limits widened by the overdispersion factor phi, from the data or a Phase I p-bar and phi.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/laney_p_chart.input",
+        "arguments": ["samples", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -983,6 +999,7 @@
       "summary": "The Laney P' standard (p-bar, phi) of a fixed set of items inspected again and again, from how often each item was found defective: the Phase I standard laney_p_chart takes for later rounds of the same set.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/laney_p_standard_from_items.input",
+        "arguments": ["items"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1039,6 +1056,7 @@
       "summary": "A U chart of (defects, units) pairs: defects per unit with limits per quantity inspected, from the data or a Phase I u-bar.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/u_chart.input",
+        "arguments": ["samples", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1088,6 +1106,7 @@
       "summary": "A Laney U' chart of (defects, units) pairs: U chart limits widened by the overdispersion factor phi, from the data or a Phase I u-bar and phi.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/laney_u_chart.input",
+        "arguments": ["samples", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1137,6 +1156,7 @@
       "summary": "An NP chart: the count of defectives in samples of one size, with fixed limits.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/np_chart.input",
+        "arguments": ["defectives", "sample_size"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1186,6 +1206,7 @@
       "summary": "A C chart: the count of defects per inspection unit of one size, with fixed limits.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/c_chart.input",
+        "arguments": ["defects"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1235,6 +1256,7 @@
       "summary": "A G chart for rare events: limits on the conforming counts between events.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/g_chart.input",
+        "arguments": ["gaps"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1284,6 +1306,7 @@
       "summary": "A T chart for rare events: limits on the times between events.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/t_chart.input",
+        "arguments": ["times"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1333,6 +1356,7 @@
       "summary": "Process capability indices Cp, Cpk, Pp, Ppk and Cpm of a sample against specification limits, with the within-subgroup sigma given or estimated.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/process_capability.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1389,6 +1413,7 @@
       "summary": "The Anderson-Darling test of normality: the statistic and its p-value.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/anderson_darling_test.input",
+        "arguments": ["data"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1438,6 +1463,7 @@
       "summary": "The augmented Dickey-Fuller unit-root test of a series (no constant, constant, or constant and trend): the statistic, the lags and observations used, and critical values.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/adf_test.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1486,6 +1512,7 @@
       "summary": "Gaussian kernel density estimate of a sample on evenly spaced points, with Silverman's or Scott's bandwidth rule or a bandwidth of your own.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/kde.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1534,6 +1561,7 @@
       "summary": "The KPSS stationarity test: the statistic with a level or trend null, the Newey-West truncation lag (Hobijn, Schwert or fixed), the p-value interpolated in the critical-value table and the 1, 2.5, 5 and 10 % levels.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/kpss_test.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1582,6 +1610,7 @@
       "summary": "The Pearson, Spearman or Kendall (tau-b) correlation matrix of two or more variables of equal length, at least 3 values each.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/correlation_matrix.input",
+        "arguments": ["variables", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1631,6 +1660,7 @@
       "summary": "Simple linear regression of y on x: slope, intercept, R^2, their standard errors, t and p values, the F test, fitted values, residuals and the intercept-slope covariance; a statistic with no finite value (an exact fit) is null. At new x values: the fit, its standard error, the confidence interval of the mean and the prediction interval of a new observation.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/simple_regression.input",
+        "arguments": ["x", "y", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1696,6 +1726,7 @@
       "summary": "Multiple linear regression of y on several predictors by ordinary least squares: coefficients (intercept first), their standard errors, t and p values, R^2 and adjusted R^2, the F test, residuals, fitted values, variance inflation factors and the coefficients' covariance; at new points the fit, its standard error, the confidence interval of the mean and the prediction interval of a new observation.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/multiple_regression.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1753,6 +1784,7 @@
       "summary": "Error measures of predictions against observations: mean error, mean absolute error, RMSE, CV(RMSE) and NMBE (normalized mean bias error), with the RMSE and NMBE denominators reduced by the number of parameters the model estimated.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/prediction_errors.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1809,6 +1841,7 @@
       "summary": "Every continuous family that fits the data by maximum likelihood, best AIC first, with parameters, log-likelihood, AIC, BIC and the Anderson-Darling statistic against each fit: normal always; exponential, gamma, lognormal and Weibull for positive data; beta for data inside (0, 1).",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/fit_best.input",
+        "arguments": ["data"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1866,6 +1899,7 @@
       "summary": "Whether a distribution family describes the data: fits the family by maximum likelihood and returns the Anderson-Darling statistic against the fit with a parametric-bootstrap p-value, which accounts for the parameters having been estimated from the same data.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/goodness_of_fit.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1924,6 +1958,7 @@
       "summary": "The one-sample t test of mean = mu0: statistic, degrees of freedom and p-value.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/one_sample_t_test.input",
+        "arguments": ["data", "mu0"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -1980,6 +2015,7 @@
       "summary": "Welch's two-sample t test (unequal variances): statistic, degrees of freedom and p-value.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/two_sample_t_test.input",
+        "arguments": ["a", "b"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2036,6 +2072,7 @@
       "summary": "The paired t test on y - x: statistic, degrees of freedom and p-value.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/paired_t_test.input",
+        "arguments": ["x", "y"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2084,6 +2121,7 @@
       "summary": "Equivalence of a mean to a target by two one-sided tests (TOST): estimate, both t statistics and p-values, the procedure's p-value, the 1 - 2 alpha interval and the verdict.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/tost_one_sample.input",
+        "arguments": ["data", "target", "low", "high", "alpha"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2140,6 +2178,7 @@
       "summary": "Equivalence of paired data (the mean of x - y) by two one-sided tests (TOST): estimate, both t statistics and p-values, the procedure's p-value, the 1 - 2 alpha interval and the verdict.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/tost_paired.input",
+        "arguments": ["x", "y", "low", "high", "alpha"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2196,6 +2235,7 @@
       "summary": "Equivalence of two independent means (Welch, or pooled variance on request) by two one-sided tests (TOST): estimate, both t statistics and p-values, the procedure's p-value, the 1 - 2 alpha interval and the verdict.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/tost_two_sample.input",
+        "arguments": ["a", "b", "low", "high", "alpha", "equal_variance"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2252,6 +2292,7 @@
       "summary": "The factor k of a normal (P, gamma) tolerance interval for a sample of n values, one- or two-sided: the exact root of the confidence equation, not an approximation.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/tolerance_factor.input",
+        "arguments": ["n", "coverage", "confidence", "sided"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2317,6 +2358,7 @@
       "summary": "The normal (P, gamma) tolerance interval of a sample, mean +- k s, one- or two-sided: mean, standard deviation, n, the factor k and both bounds.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/tolerance_interval.input",
+        "arguments": ["data", "coverage", "confidence", "sided"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2390,6 +2432,7 @@
       "summary": "A Type 1 gage study: repeated measurements of one reference part give the bias, the repeatability and the capability indices Cg and Cgk against the tolerance, with the t test of the bias.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/type1_gage_study.input",
+        "arguments": ["measurements", "reference", "lsl", "usl", "tolerance_fraction", "sigma_multiple"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2457,6 +2500,7 @@
       "summary": "The Mann-Whitney U test by the normal approximation with tie correction.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/mann_whitney_u_test.input",
+        "arguments": ["a", "b"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2505,6 +2549,7 @@
       "summary": "The Wilcoxon signed-rank test on paired samples; pairs with x = y are dropped.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/wilcoxon_signed_rank_test.input",
+        "arguments": ["x", "y"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2553,6 +2598,7 @@
       "summary": "The chi-squared goodness-of-fit test of observed counts against expected frequencies.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/chi_squared_goodness_of_fit.input",
+        "arguments": ["observed", "expected"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2609,6 +2655,7 @@
       "summary": "The Jarque-Bera test of normality (Jarque & Bera 1987 moment ratios).",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/jarque_bera_test.input",
+        "arguments": ["data"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2658,6 +2705,7 @@
       "summary": "The Shapiro-Wilk test of normality by Royston (1995), for 3 to 5000 values: W and its p-value.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/shapiro_wilk_test.input",
+        "arguments": ["data"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2706,6 +2754,7 @@
       "summary": "The Mann-Kendall trend test with Kendall's tau and Sen's slope.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/mann_kendall_test.input",
+        "arguments": ["data"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2754,6 +2803,7 @@
       "summary": "How much a cumulative counter advanced between neighbouring readings, each increment classified as normal, a declared reset, a wrap at a known modulus, or unexplained -- nothing about a fall is assumed.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/counter_increments.input",
+        "arguments": ["times", "values", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2802,6 +2852,7 @@
       "summary": "A cumulative counter's increments summed over the intervals between edges, with the number of pairs in each and how many of them are unexplained.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/counter_totals.input",
+        "arguments": ["times", "values", "edges", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2850,6 +2901,7 @@
       "summary": "The Laplace test of event times (a repairable system's failures) against a constant rate, for time- or failure-truncated observation: statistic, p-value and direction.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/laplace_trend_test.input",
+        "arguments": ["times", "observation"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2898,6 +2950,7 @@
       "summary": "The MIL-HDBK-189 test of event times against a constant rate: chi^2 = 2 sum ln(T/t_i) with 2m degrees of freedom, p-value and direction.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/mil_hdbk_189_test.input",
+        "arguments": ["times", "observation"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2946,6 +2999,7 @@
       "summary": "The power-law process (Crow-AMSAA) fit of event times: beta and its unbiased estimate, lambda and the failure intensity at the end of observation.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/power_law_process_fit.input",
+        "arguments": ["times", "observation"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -2994,6 +3048,7 @@
       "summary": "One-way ANOVA across two or more groups: sums of squares, degrees of freedom, F and p-value.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/one_way_anova.input",
+        "arguments": ["groups"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3050,6 +3105,7 @@
       "summary": "The Kruskal-Wallis H test across two or more groups.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/kruskal_wallis_test.input",
+        "arguments": ["groups"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3106,6 +3162,7 @@
       "summary": "Levene's test for equal variances across groups, median-centred (Brown-Forsythe).",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/levene_test.input",
+        "arguments": ["groups"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3154,6 +3211,7 @@
       "summary": "Bartlett's test for equal variances across groups.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/bartlett_test.input",
+        "arguments": ["groups"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3202,6 +3260,7 @@
       "summary": "The chi-squared test of independence on a contingency table of at least 2 x 2.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/chi_squared_independence.input",
+        "arguments": ["table"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3258,6 +3317,7 @@
       "summary": "Fisher's exact test on a 2 x 2 table of whole counts.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/fisher_exact_test.input",
+        "arguments": ["table"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3306,6 +3366,7 @@
       "summary": "Bonferroni-adjusted p-values, min(p m, 1), in input order.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/bonferroni_correction.input",
+        "arguments": ["p_values"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3355,6 +3416,7 @@
       "summary": "Benjamini-Hochberg (1995) false-discovery-rate adjusted p-values, in input order.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/benjamini_hochberg.input",
+        "arguments": ["p_values"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3404,6 +3466,7 @@
       "summary": "Changepoints of a series by PELT (Killick et al. 2012) with an L2 or normal cost and a BIC or numeric penalty: the change positions and the number of segments.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/detect_changepoints.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3461,6 +3524,7 @@
       "summary": "Changepoints shared by several aligned signals by PELT over their summed cost.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/detect_changepoints_multi.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3509,6 +3573,7 @@
       "summary": "Gage R&R by the average and range method: repeatability, reproducibility, part variation, %study variation, the number of distinct categories and the method's range and average chart limits.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/gage_rr_xbar_r.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3557,6 +3622,7 @@
       "summary": "Gage R&R by two-factor crossed ANOVA: the ANOVA table, variance components, %study variation and the number of distinct categories.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/gage_rr_anova.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3614,6 +3680,7 @@
       "summary": "Percentile-based capability of non-normal data (ISO 22514-2): a fitted distribution's lower and upper percentiles and median against the specification limits, as Cp*, Cpk*, Cpl* and Cpu*. Returned with the Anderson-Darling test of that family against the data (parametric-bootstrap p-value), so a host can refuse indices from a family the data does not follow.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/percentile_capability.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3680,6 +3747,7 @@
       "summary": "A tabular CUSUM chart (Page 1954) for small persistent shifts in the mean: the upper and lower sums at each point, the decision interval h and the points that signal, with the side of each signal; it can watch one side only and start over after a signal.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/cusum.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3729,6 +3797,7 @@
       "summary": "An EWMA chart (Roberts 1959): the exponentially weighted moving average with its time-varying limits and the points that signal, with the side of each signal; it can watch one side only and start over after a signal.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/ewma.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3778,6 +3847,7 @@
       "summary": "Process capability of non-normal data through a Box-Cox transformation: the lambda used (estimated or given, and whether the estimate hit the search bound) and the indices on the transformed scale.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/boxcox_capability.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3827,6 +3897,7 @@
       "summary": "Sample autocorrelation of a series for lags 0 to max_lag (biased estimator), with the 95 % white-noise threshold and Bartlett's 95 % limits per lag.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/acf.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3875,6 +3946,7 @@
       "summary": "Sample partial autocorrelation of a series for lags 1 to max_lag (below n / 2), by Durbin-Levinson on the biased autocorrelation, with the 95 % threshold.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/pacf.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3923,6 +3995,7 @@
       "summary": "The dominant period of a univariate series by AutoPeriod: periodogram peaks confirmed on the autocorrelation function; null when no period passes.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/estimate_period.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -3971,6 +4044,7 @@
       "summary": "An anomaly score for every point of a series by spectral residual saliency (Ren et al. 2019), with the expected value and band at each point and the points judged anomalous.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/spectral_residual.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4021,6 +4095,7 @@
       "summary": "Seasonal-trend decomposition by Loess (STL) of a series with a known period into trend, seasonal and remainder components, with the robustness weights of the outer loop, the strengths of trend and seasonality and the smoother spans used.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/stl.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4078,6 +4153,7 @@
       "summary": "Exponential smoothing of a series -- simple (level), Holt (level and trend) or Holt-Winters (level, trend and additive or multiplicative season), each smoothing constant given or estimated by least squares of the one-step errors; or ets, which estimates the initial states too, can damp the trend, and chooses among the forms by AICc: the constants, the components, one-step fitted values and residuals, and forecasts with the prediction intervals of the additive-error state-space model. With crossing, when the series itself (of: value) or its total from now on (of: total) first reaches a threshold.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/exponential_smoothing.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4161,6 +4237,7 @@
       "summary": "A sigma quality level as a defect rate in parts per million, by the Motorola convention with the 1.5-sigma shift: 10^6 (1 - Phi(sigma - 1.5)).",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/sigma_to_ppm.input",
+        "arguments": ["sigma"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4210,6 +4287,7 @@
       "summary": "A defect rate in parts per million as a sigma quality level, the inverse of sigma_to_ppm (1.5-sigma shift included).",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/ppm_to_sigma.input",
+        "arguments": ["ppm"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4260,6 +4338,7 @@
       "summary": "The maximum-likelihood Weibull fit of failure times with optional suspensions (right-censored times): shape, scale, log-likelihood and confidence intervals (Wald or likelihood ratio), with B-lives for given fractions failed.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/weibull_mle.input",
+        "arguments": ["failure_times", "suspension_times", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4308,6 +4387,7 @@
       "summary": "The median-rank-regression Weibull fit (Bernard's ranks; Johnson's adjusted ranks with suspensions): shape, scale and R^2.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/weibull_mrr.input",
+        "arguments": ["failure_times", "suspension_times"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4365,6 +4445,7 @@
       "summary": "The Kaplan-Meier survival curve of right-censored times: its steps with Greenwood intervals, the median and the restricted mean with theirs.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/kaplan_meier.input",
+        "arguments": ["failure_times", "suspension_times", "options"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
@@ -4423,6 +4504,7 @@
       "summary": "Reliability of a Weibull distribution: MTBF, and at given times the reliability R(t) and hazard rate h(t), and for given fractions failed the B-life.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/weibull_reliability.input",
+        "arguments": ["input"],
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
       },
       "output": {
