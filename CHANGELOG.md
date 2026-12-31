@@ -17,16 +17,18 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
   is on, and its threshold may be 0.
   - Rust: `first_passage` of `SesResult`, `HoltResult` and `HoltWintersResult` takes a `PassageOf` after the horizon, and `FirstPassage` has `of`.
   - .NET: `Crossing` and `FirstPassage` start with a `PassageOf`.
+- `mann_kendall_test` takes O(n log n) time and O(n) memory in place of O(n² log n) and O(n²): it no longer lists every pair of points.
+  The statistic is the same integer; Sen's slope is the same to rounding.
 
 ### Added
 
+- `exponential_smoothing` takes `method: "ets"`: it chooses among no trend, a trend and a damped trend, without a season and, given a `period`,
+  with one, by the small-sample Akaike criterion, and estimates the initial states together with the constants. The result has the `form` chosen
+  and the damping `phi`; both are `null` for the other methods. `trend` holds the trend to one of the three.
+  - Rust: `smoothing::EtsModel` (`fit`, `select`, `candidates`), `EtsResult`, `Trend`.
+  - .NET: `SmoothingMethod.Ets`, `SmoothingTrend`, `SmoothingForm`; `ExponentialSmoothingResult` has `Phi` and `Form`.
 - `add_samples` on every control chart that has `add_sample` (`XBarRChart`, `XBarSChart`, `IndividualMRChart`, `PChart`, `NPChart`, `CChart`,
   `UChart`): takes many samples and computes the chart once, with the same result.
-
-### Changed
-
-- `mann_kendall_test` takes O(n log n) time and O(n) memory in place of O(n² log n) and O(n²): it no longer lists every pair of points.
-  The statistic is the same integer; Sen's slope is the same to rounding.
 
 ### Fixed
 

@@ -20,7 +20,7 @@ hypothesis testing for industrial quality engineering.
 | `point_process` | Event-time trend of one unit (a repairable system's failures, a service's incidents): Laplace and MIL-HDBK-189 tests against a constant rate, power-law process (Crow-AMSAA) fit |
 | `counter` | Increments of a cumulative counter (a meter's register, an hour meter, a production or byte counter), each classified — normal, declared reset or replacement, wrap through a known modulus, or unexplained — and summed over intervals |
 | `detection` | Change-point detection (CUSUM, EWMA, PELT) and one-shot anomaly scoring by spectral residual saliency (Ren et al. 2019) |
-| `smoothing` | Time series smoothing (SES, Holt linear trend, Holt-Winters seasonal) and forecasts, with the prediction intervals of the additive-error state-space models |
+| `smoothing` | Time series smoothing (SES, Holt linear trend, Holt-Winters seasonal, automatic choice of an exponential smoothing form) and forecasts, with the prediction intervals of the additive-error state-space models |
 | `seasonality` | Periodogram (zero-padded FFT) and dominant-period estimation — AutoPeriod: permutation-thresholded peaks refined on the ACF |
 | `decomposition` | Seasonal-trend decomposition by Loess (STL, Cleveland et al. 1990) into trend, seasonal and remainder, with robust outlier weights and the strengths of trend and seasonality |
 | `correlation` | Correlation analysis (Pearson, Spearman, Kendall, partial, correlation matrices) |
@@ -1236,12 +1236,15 @@ multiple_regression(input: {
 // Exponential smoothing and its forecasts; constants given or estimated.
 exponential_smoothing(input: {
   data: number[],
-  method: "simple" | "holt" | "holt_winters",  // level; + trend; + season
+  method: "simple" | "holt" | "holt_winters"   // level; + trend; + season
+        | "ets",             // the form that suits the data, by AICc: see below
   alpha?: number | null,     // each constant in (0, 1); left out: estimated (least squares of
   beta?: number | null,      //   the one-step errors) -- holt, holt_winters (refused elsewhere: invalid_option)
   gamma?: number | null,     // holt_winters
   period?: number | null,    // holt_winters, >= 2; data >= 2 * period (simple >= 2, holt >= 3)
+                             // ets: a season of this period is weighed against none
   seasonality?: "additive" | "multiplicative" | null,  // holt_winters; multiplicative needs data > 0
+  trend?: "none" | "additive" | "damped" | null,       // ets; left out: chosen
   horizon?: number | null,   // steps to forecast, 0..100000, default 0
   level?: number | null,     // of the prediction intervals, default 0.95
   crossing?: {               // when a level is reached; needs horizon >= 1
@@ -1252,11 +1255,13 @@ exponential_smoothing(input: {
     seed?: number | null,    //   0..2^53, default 0
   } | null,
 }): { alpha: number, beta: number | null, gamma: number | null,   // used, given or estimated
-      estimated: ("alpha" | "beta" | "gamma")[],                    // which were estimated
+      phi: number | null,                  // what a step keeps of a damped slope
+      estimated: ("alpha" | "beta" | "gamma" | "phi")[],            // which were estimated
+      form: { trend: "none" | "additive" | "damped", seasonal: boolean, aicc: number } | null,  // ets
       components: { level: number[], trend: number[] | null, seasonal: number[] | null },
       fitted: number[],                    // one-step-ahead
       residuals: (number | null)[],        // null where fitted is the initialisation
-      sigma: number,                       // RMS one-step error
+      sigma: number,                       // RMS one-step error (ets: over the degrees of freedom)
       level: number,
       forecasts: { step, mean, prediction: { lower, upper } | null,
                    cumulative: { mean, prediction: { lower, upper } | null } }[],  // total of steps 1..step
@@ -1265,6 +1270,11 @@ exponential_smoothing(input: {
 // The intervals are the additive-error state-space model's (ETS(A,N,N), (A,A,N),
 // (A,A,A); Hyndman et al. 2008) -- statsmodels' ETSModel with the same initial
 // states. Multiplicative seasonality has no closed form: prediction is null.
+// ets fits up to six additive-error forms -- no trend, a trend, a damped trend, each
+// without and (given period) with a season -- and keeps the one with the smallest
+// AICc. The initial states are estimated with the constants, where the other methods
+// take them from the first observations. A damped trend levels off. At least 5 values;
+// a form the data are too short for is passed over. Cost O(n · period²) a step of the search.
 // cumulative is the forecast of the total so far (stock consumed, wear, a budget
 // spent): its interval comes from the covariances of the step errors,
 // σ² Σ_{k<H} (1 + C_k)² with C_k the sum of the first k error weights -- wider than

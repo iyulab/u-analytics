@@ -9,6 +9,8 @@
 //! - [`HoltLinear`] — Double exponential smoothing with trend (Holt, 1957)
 //! - [`HoltWinters`] — Triple exponential smoothing with trend and seasonality
 //!   (Winters, 1960)
+//! - [`EtsModel`] — The form that suits the data, damped trend included, with its
+//!   initial states estimated ([`EtsModel::select`])
 //!
 //! # Prediction intervals
 //!

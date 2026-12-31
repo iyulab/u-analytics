@@ -202,6 +202,31 @@ impl EtsModel {
         {
             return None;
         }
+        // Fitted near one, by a power of two, so that no square leaves double
+        // precision and the unit of the series does not matter.
+        let largest = data.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let exponent = if largest > 0.0 {
+            largest.log2().floor() as i32
+        } else {
+            0
+        };
+        let (half, rest) = (exponent / 2, exponent - exponent / 2);
+        let near_one: Vec<f64> = data
+            .iter()
+            .map(|v| v * 2.0_f64.powi(-half) * 2.0_f64.powi(-rest))
+            .collect();
+        let mut r = self.fit_scaled(&near_one)?;
+        let back = |v: &mut f64| *v = *v * 2.0_f64.powi(half) * 2.0_f64.powi(rest);
+        r.level.iter_mut().for_each(back);
+        r.trend.iter_mut().flatten().for_each(back);
+        r.seasonal.iter_mut().flatten().for_each(back);
+        r.fitted.iter_mut().for_each(back);
+        back(&mut r.sigma);
+        r.aicc += 2.0 * data.len() as f64 * f64::from(exponent) * std::f64::consts::LN_2;
+        Some(r)
+    }
+
+    fn fit_scaled(&self, data: &[f64]) -> Option<EtsResult> {
         let solved = |c| {
             self.best_states(data, c)
                 .map_or(f64::INFINITY, |(_, sse)| sse)
@@ -401,8 +426,7 @@ impl EtsModel {
         });
         // Errors of the size of rounding are none: without the floor their
         // logarithm would choose among forms that all fit exactly.
-        let largest = data.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-        let floor = (1e-13 * largest).max(f64::MIN_POSITIVE.sqrt()).powi(2);
+        let floor = 1e-13_f64.powi(2);
         let (nf, k) = (n as f64, self.parameters() as f64);
         let sloped = self.trend != Trend::None;
         EtsResult {
@@ -753,7 +777,7 @@ mod tests {
         #[test]
         fn the_unit_of_the_series_does_not_matter(
             x in proptest::collection::vec(-10.0_f64..10.0, 14..40),
-            power in -60_i32..60,
+            power in -400_i32..400,
         ) {
             let models = EtsModel::candidates(Some(4));
             let a = EtsModel::select(&x, &models).expect("long enough");

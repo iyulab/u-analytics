@@ -481,6 +481,28 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void The_form_is_chosen_from_the_data_unless_the_trend_is_given()
+    {
+        double[] season = [6, -3, -4, 1];
+        double[] x = [.. Enumerable.Range(0, 32).Select(i => 100 + 1.5 * i + season[i % 4] + 0.3 * (i * 7 % 5))];
+        var chosen = _client.ExponentialSmoothing(x, SmoothingMethod.Ets, period: 4, horizon: 8);
+        Assert.Equal((SmoothingTrend.Additive, true), (chosen.Form!.Trend, chosen.Form.Seasonal));
+        Assert.Equal(["alpha", "beta", "gamma"], chosen.Estimated);
+        Assert.InRange(chosen.Forecasts[7].Mean, 100 + 1.5 * 39 + 1 - 1, 100 + 1.5 * 39 + 1 + 2);
+        Assert.All(chosen.Residuals, e => Assert.NotNull(e));
+
+        var damped = _client.ExponentialSmoothing(x, SmoothingMethod.Ets, trend: SmoothingTrend.Damped);
+        Assert.Equal((SmoothingTrend.Damped, false), (damped.Form!.Trend, damped.Form.Seasonal));
+        Assert.InRange(damped.Phi!.Value, 0.8, 0.98);
+        Assert.Null(_client.ExponentialSmoothing(x, SmoothingMethod.Holt).Form);
+
+        var given = Assert.Throws<AnalyticsException>(() => _client.ExponentialSmoothing(x, SmoothingMethod.Ets, alpha: 0.3));
+        Assert.Equal(("invalid_option", "alpha"), (given.ErrorCode, given.Parameter));
+        var unread = Assert.Throws<AnalyticsException>(() => _client.ExponentialSmoothing(x, SmoothingMethod.Holt, trend: SmoothingTrend.None));
+        Assert.Equal(("invalid_option", "trend"), (unread.ErrorCode, unread.Parameter));
+    }
+
+    [Fact]
     public void A_crossing_the_model_cannot_follow_is_refused()
     {
         double[] use = [.. Enumerable.Range(0, 30).Select(i => 760.0 + 15 * Math.Sin(i))];

@@ -3621,7 +3621,7 @@
           "type": "array"
         },
         "seasonal": {
-          "description": "`null` unless `holt_winters`; the first cycle's are the initial ones.",
+          "description": "`null` unless `holt_winters` (the first cycle's are the initial ones) or\nan `ets` form with a season.",
           "items": {
             "format": "double",
             "type": "number"
@@ -3632,7 +3632,7 @@
           ]
         },
         "trend": {
-          "description": "`null` for `simple`.",
+          "description": "The slope; `null` for `simple` and an `ets` form without a trend.",
           "items": {
             "format": "double",
             "type": "number"
@@ -3667,7 +3667,7 @@
           "$ref": "#/$defs/SmoothingComponentsDto"
         },
         "estimated": {
-          "description": "The names of the constants that were estimated, in the order alpha,\nbeta, gamma.",
+          "description": "The names of the constants that were estimated, in the order alpha,\nbeta, gamma, phi.",
           "items": {
             "type": "string"
           },
@@ -3698,6 +3698,17 @@
           },
           "type": "array"
         },
+        "form": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SmoothingFormDto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` unless the method is `ets`."
+        },
         "gamma": {
           "format": "double",
           "type": [
@@ -3710,8 +3721,16 @@
           "format": "double",
           "type": "number"
         },
+        "phi": {
+          "description": "What a step keeps of the slope, for a damped trend; `null` otherwise.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "residuals": {
-          "description": "`data[t] − fitted[t]`; `null` where `fitted` is the initialisation (the\nfirst value for `simple`, two for `holt`, the first cycle for\n`holt_winters`).",
+          "description": "`data[t] − fitted[t]`; `null` where `fitted` is the initialisation (the\nfirst value for `simple`, two for `holt`, the first cycle for\n`holt_winters`, none for `ets`).",
           "items": {
             "format": "double",
             "type": [
@@ -3722,7 +3741,7 @@
           "type": "array"
         },
         "sigma": {
-          "description": "Root mean squared one-step error over the non-null residuals.",
+          "description": "Root mean squared one-step error over the non-null residuals; for `ets`\ntheir sum of squares is divided by their number less the parameters\nestimated.",
           "format": "double",
           "type": "number"
         }
@@ -3739,12 +3758,40 @@
       ],
       "type": "object"
     },
+    "SmoothingFormDto": {
+      "description": "The form `ets` chose.",
+      "properties": {
+        "aicc": {
+          "description": "Small-sample Akaike criterion: the smallest of the forms weighed.",
+          "format": "double",
+          "type": "number"
+        },
+        "seasonal": {
+          "description": "Whether it has a season of the period given.",
+          "type": "boolean"
+        },
+        "trend": {
+          "enum": [
+            "none",
+            "additive",
+            "damped"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "trend",
+        "seasonal",
+        "aicc"
+      ],
+      "type": "object"
+    },
     "SmoothingInputDto": {
       "additionalProperties": false,
       "properties": {
         "alpha": {
           "default": null,
-          "description": "Level smoothing constant, in (0, 1). Omitted: estimated (least\nsquares of the one-step errors), as is any constant below left out.",
+          "description": "Level smoothing constant, in (0, 1). Omitted: estimated (least\nsquares of the one-step errors), as is any constant below left out.\n`ets` always estimates its own.",
           "format": "double",
           "type": [
             "number",
@@ -3804,16 +3851,17 @@
           ]
         },
         "method": {
-          "description": "`\"simple\"` (level), `\"holt\"` (level and trend) or `\"holt_winters\"`\n(level, trend and season).",
+          "description": "`\"simple\"` (level), `\"holt\"` (level and trend), `\"holt_winters\"`\n(level, trend and season) or `\"ets\"` (the form that suits the data, its\ninitial states estimated along with its constants).",
           "enum": [
             "simple",
             "holt",
-            "holt_winters"
+            "holt_winters",
+            "ets"
           ],
           "type": "string"
         },
         "period": {
-          "description": "Seasonal period, at least 2: `holt_winters` only.",
+          "description": "Seasonal period, at least 2: `holt_winters` needs it; with `ets` a\nseason of this period is weighed against none.",
           "type": [
             "integer",
             "null"
@@ -3834,6 +3882,23 @@
           ],
           "default": null,
           "description": "`\"additive\"` (default) or `\"multiplicative\"`: `holt_winters` only."
+        },
+        "trend": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "additive",
+                "damped"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The trend, `ets` only: `\"none\"`, `\"additive\"` (goes on) or `\"damped\"`\n(levels off). Omitted: chosen."
         }
       },
       "required": [

@@ -4212,13 +4212,22 @@ pub(crate) enum SmoothingMethod {
     Simple,
     Holt,
     HoltWinters,
+    Ets,
 }
 
 /// `exponential_smoothing`'s `method` names.
-pub(crate) const SMOOTHING_METHODS: [(&str, SmoothingMethod); 3] = [
+pub(crate) const SMOOTHING_METHODS: [(&str, SmoothingMethod); 4] = [
     ("simple", SmoothingMethod::Simple),
     ("holt", SmoothingMethod::Holt),
     ("holt_winters", SmoothingMethod::HoltWinters),
+    ("ets", SmoothingMethod::Ets),
+];
+
+/// `exponential_smoothing`'s `trend` names.
+pub(crate) const TRENDS: [(&str, crate::smoothing::Trend); 3] = [
+    ("none", crate::smoothing::Trend::None),
+    ("additive", crate::smoothing::Trend::Additive),
+    ("damped", crate::smoothing::Trend::Damped),
 ];
 
 /// `exponential_smoothing`'s `seasonality` names.
@@ -4246,11 +4255,12 @@ pub(crate) const MAX_HORIZON: f64 = 100_000.0;
 #[serde(deny_unknown_fields)]
 pub(crate) struct SmoothingInputDto {
     pub(crate) data: Vec<f64>,
-    /// `"simple"` (level), `"holt"` (level and trend) or `"holt_winters"`
-    /// (level, trend and season).
+    /// `"simple"` (level), `"holt"` (level and trend), `"holt_winters"`
+    /// (level, trend and season) or `"ets"` (the form that suits the data, its
+    /// initial states estimated along with its constants).
     #[cfg_attr(
         feature = "wasm",
-        tsify(type = "\"simple\" | \"holt\" | \"holt_winters\"")
+        tsify(type = "\"simple\" | \"holt\" | \"holt_winters\" | \"ets\"")
     )]
     #[cfg_attr(
         all(test, feature = "wasm"),
@@ -4259,6 +4269,7 @@ pub(crate) struct SmoothingInputDto {
     pub(crate) method: String,
     /// Level smoothing constant, in (0, 1). Omitted: estimated (least
     /// squares of the one-step errors), as is any constant below left out.
+    /// `ets` always estimates its own.
     #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
     pub(crate) alpha: Option<f64>,
@@ -4270,7 +4281,8 @@ pub(crate) struct SmoothingInputDto {
     #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
     pub(crate) gamma: Option<f64>,
-    /// Seasonal period, at least 2: `holt_winters` only.
+    /// Seasonal period, at least 2: `holt_winters` needs it; with `ets` a
+    /// season of this period is weighed against none.
     #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
     pub(crate) period: Option<Whole>,
@@ -4285,6 +4297,18 @@ pub(crate) struct SmoothingInputDto {
         schemars(schema_with = "crate::wire::card_schema::seasonality_or_null")
     )]
     pub(crate) seasonality: Option<String>,
+    /// The trend, `ets` only: `"none"`, `"additive"` (goes on) or `"damped"`
+    /// (levels off). Omitted: chosen.
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "wasm",
+        tsify(optional, type = "\"none\" | \"additive\" | \"damped\" | null")
+    )]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::smoothing_trend_or_null")
+    )]
+    pub(crate) trend: Option<String>,
     /// Steps to forecast past the last observation, 0 to 100 000. Omitted: 0.
     #[serde(default)]
     #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
@@ -4343,9 +4367,10 @@ pub(crate) struct CrossingInputDto {
 #[cfg_attr(feature = "wasm", tsify(missing_as_null))]
 pub(crate) struct SmoothingComponentsDto {
     pub(crate) level: Vec<f64>,
-    /// `null` for `simple`.
+    /// The slope; `null` for `simple` and an `ets` form without a trend.
     pub(crate) trend: Option<Vec<f64>>,
-    /// `null` unless `holt_winters`; the first cycle's are the initial ones.
+    /// `null` unless `holt_winters` (the first cycle's are the initial ones) or
+    /// an `ets` form with a season.
     pub(crate) seasonal: Option<Vec<f64>>,
 }
 
@@ -4410,6 +4435,24 @@ pub(crate) struct FirstPassageDto {
     pub(crate) quantiles: Vec<PassageQuantileDto>,
 }
 
+/// The form `ets` chose.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+pub(crate) struct SmoothingFormDto {
+    #[cfg_attr(feature = "wasm", tsify(type = "\"none\" | \"additive\" | \"damped\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::smoothing_trend")
+    )]
+    pub(crate) trend: &'static str,
+    /// Whether it has a season of the period given.
+    pub(crate) seasonal: bool,
+    /// Small-sample Akaike criterion: the smallest of the forms weighed.
+    pub(crate) aicc: f64,
+}
+
 /// Exponential smoothing of a series and its forecasts.
 #[derive(Serialize, Debug)]
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
@@ -4421,19 +4464,28 @@ pub(crate) struct SmoothingDto {
     pub(crate) alpha: f64,
     pub(crate) beta: Option<f64>,
     pub(crate) gamma: Option<f64>,
+    /// What a step keeps of the slope, for a damped trend; `null` otherwise.
+    pub(crate) phi: Option<f64>,
     /// The names of the constants that were estimated, in the order alpha,
-    /// beta, gamma.
-    #[cfg_attr(feature = "wasm", tsify(type = "(\"alpha\" | \"beta\" | \"gamma\")[]"))]
+    /// beta, gamma, phi.
+    #[cfg_attr(
+        feature = "wasm",
+        tsify(type = "(\"alpha\" | \"beta\" | \"gamma\" | \"phi\")[]")
+    )]
     pub(crate) estimated: Vec<&'static str>,
+    /// `null` unless the method is `ets`.
+    pub(crate) form: Option<SmoothingFormDto>,
     pub(crate) components: SmoothingComponentsDto,
     /// One-step-ahead in-sample forecasts.
     pub(crate) fitted: Vec<f64>,
     /// `data[t] − fitted[t]`; `null` where `fitted` is the initialisation (the
     /// first value for `simple`, two for `holt`, the first cycle for
-    /// `holt_winters`).
+    /// `holt_winters`, none for `ets`).
     #[cfg_attr(feature = "wasm", tsify(type = "(number | null)[]"))]
     pub(crate) residuals: Vec<Option<f64>>,
-    /// Root mean squared one-step error over the non-null residuals.
+    /// Root mean squared one-step error over the non-null residuals; for `ets`
+    /// their sum of squares is divided by their number less the parameters
+    /// estimated.
     pub(crate) sigma: f64,
     /// Level of the prediction intervals.
     pub(crate) level: f64,
@@ -4575,10 +4627,14 @@ fn first_passage_dto(fp: crate::smoothing::FirstPassage) -> FirstPassageDto {
 pub(crate) fn exponential_smoothing_dto(
     input: SmoothingInputDto,
 ) -> Result<SmoothingDto, WireError> {
-    use crate::smoothing::{HoltLinear, HoltWinters, SimpleExponentialSmoothing};
-    use SmoothingMethod::{Holt, HoltWinters as Hw, Simple};
+    use crate::smoothing::{EtsModel, HoltLinear, HoltWinters, SimpleExponentialSmoothing};
+    use SmoothingMethod::{Ets, Holt, HoltWinters as Hw, Simple};
 
     let method = named("method", &input.method, &SMOOTHING_METHODS)?;
+    let trend = match &input.trend {
+        Some(name) => Some(named("trend", name, &TRENDS)?),
+        None => None,
+    };
     let level = interval_level(input.level)?;
     let given = |parameter: &'static str, value: Option<f64>| {
         value.map(|v| smoothing_constant(parameter, v)).transpose()
@@ -4621,9 +4677,11 @@ pub(crate) fn exponential_smoothing_dto(
             Ok(())
         }
     };
-    unread("beta", beta.is_some(), method != Simple)?;
+    unread("alpha", alpha.is_some(), method != Ets)?;
+    unread("beta", beta.is_some(), matches!(method, Holt | Hw))?;
     unread("gamma", gamma.is_some(), method == Hw)?;
-    unread("period", input.period.is_some(), method == Hw)?;
+    unread("trend", input.trend.is_some(), method == Ets)?;
+    unread("period", input.period.is_some(), matches!(method, Hw | Ets))?;
     unread("seasonality", input.seasonality.is_some(), method == Hw)?;
     if method == Hw && input.period.is_none() {
         return Err(WireError::new(
@@ -4633,6 +4691,18 @@ pub(crate) fn exponential_smoothing_dto(
         )
         .about("period"));
     }
+    let period = match input.period {
+        Some(Whole(period)) if period < 2.0 => {
+            return Err(WireError::out_of_range(
+                "period",
+                Bound::Closed(2.0),
+                Bound::Unbounded,
+                period,
+                format!("period must be at least 2, got {period}"),
+            ))
+        }
+        period => period.map(|Whole(p)| p as usize),
+    };
     let crossing = input
         .crossing
         .as_ref()
@@ -4686,6 +4756,8 @@ pub(crate) fn exponential_smoothing_dto(
                 alpha: r.alpha,
                 beta: None,
                 gamma: None,
+                phi: None,
+                form: None,
                 estimated: estimated(&[("alpha", alpha)]),
                 forecasts: r
                     .forecasts(&data, horizon, level)
@@ -4728,6 +4800,8 @@ pub(crate) fn exponential_smoothing_dto(
                 alpha: r.alpha,
                 beta: Some(r.beta),
                 gamma: None,
+                phi: None,
+                form: None,
                 estimated: estimated(&[("alpha", alpha), ("beta", beta)]),
                 forecasts: r
                     .forecasts(&data, horizon, level)
@@ -4748,22 +4822,12 @@ pub(crate) fn exponential_smoothing_dto(
             })
         }
         Hw => {
-            let Whole(period) = input.period.expect("checked present");
-            if period < 2.0 {
-                return Err(WireError::out_of_range(
-                    "period",
-                    Bound::Closed(2.0),
-                    Bound::Unbounded,
-                    period,
-                    format!("period must be at least 2, got {period}"),
-                ));
-            }
             let seasonality = match &input.seasonality {
                 Some(name) => named("seasonality", name, &SEASONALITIES)?,
                 None => crate::smoothing::Seasonality::Additive,
             };
-            let m = period as usize;
-            let data = at_least(data, 2 * m, "data")?;
+            let m = period.expect("checked present");
+            let data = at_least(data, m.saturating_mul(2), "data")?;
             if seasonality == crate::smoothing::Seasonality::Multiplicative {
                 each_within(&data, "data", Bound::Open(0.0), Bound::Unbounded)?;
                 if crossing.is_some() {
@@ -4799,6 +4863,8 @@ pub(crate) fn exponential_smoothing_dto(
                 alpha: r.alpha,
                 beta: Some(r.beta),
                 gamma: Some(r.gamma),
+                phi: None,
+                form: None,
                 estimated: estimated(&[("alpha", alpha), ("beta", beta), ("gamma", gamma)]),
                 forecasts: r
                     .forecasts(&data, horizon, level)
@@ -4813,6 +4879,65 @@ pub(crate) fn exponential_smoothing_dto(
                     level: r.level,
                     trend: Some(r.trend),
                     seasonal: Some(r.seasonal),
+                },
+                level,
+                first_passage,
+            })
+        }
+        Ets => {
+            let mut models = EtsModel::candidates(period);
+            models.retain(|m| trend.is_none_or(|t| m.trend == t));
+            let least = models.iter().map(EtsModel::min_observations).min();
+            let data = at_least(data, least.expect("at least one form"), "data")?;
+            let r = EtsModel::select(&data, &models)
+                .expect("finite values, enough of them for one of the forms");
+            let last = *data.last().expect("not empty");
+            let first_passage = passage(crossing.as_ref().map(|c| {
+                r.first_passage(
+                    last,
+                    horizon,
+                    c.of,
+                    c.threshold,
+                    &c.quantiles,
+                    c.paths,
+                    c.seed,
+                )
+                .expect("crossing checked above")
+            }));
+            let has = [
+                ("alpha", true),
+                ("beta", r.beta.is_some()),
+                ("gamma", r.gamma.is_some()),
+                ("phi", r.phi.is_some()),
+            ];
+            Ok(SmoothingDto {
+                alpha: r.alpha,
+                beta: r.beta,
+                gamma: r.gamma,
+                phi: r.phi,
+                estimated: has.iter().filter(|(_, h)| *h).map(|(n, _)| *n).collect(),
+                form: Some(SmoothingFormDto {
+                    trend: TRENDS
+                        .iter()
+                        .find(|(_, t)| *t == r.model.trend)
+                        .map(|(name, _)| *name)
+                        .expect("TRENDS lists every variant"),
+                    seasonal: r.model.period.is_some(),
+                    aicc: r.aicc,
+                }),
+                forecasts: r
+                    .forecasts(horizon, level)
+                    .expect("level checked above")
+                    .into_iter()
+                    .map(interval)
+                    .collect(),
+                sigma: r.sigma,
+                residuals: r.residuals(&data).into_iter().map(Some).collect(),
+                fitted: r.fitted,
+                components: SmoothingComponentsDto {
+                    level: r.level,
+                    trend: r.trend,
+                    seasonal: r.seasonal,
                 },
                 level,
                 first_passage,
@@ -9366,6 +9491,15 @@ pub(crate) mod card_schema {
     /// `crossing.of`.
     pub(crate) fn passage_of(_: &mut SchemaGenerator) -> Schema {
         names(&super::PASSAGES)
+    }
+
+    pub(crate) fn smoothing_trend(_: &mut SchemaGenerator) -> Schema {
+        names(&super::TRENDS)
+    }
+
+    /// `exponential_smoothing`'s optional `trend`.
+    pub(crate) fn smoothing_trend_or_null(_: &mut SchemaGenerator) -> Schema {
+        or_null(names(&super::TRENDS))
     }
 
     /// `exponential_smoothing`'s optional `seasonality`.

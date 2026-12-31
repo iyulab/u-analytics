@@ -4075,7 +4075,7 @@
     },
     {
       "id": "exponential_smoothing",
-      "summary": "Exponential smoothing of a series -- simple (level), Holt (level and trend) or Holt-Winters (level, trend and additive or multiplicative season), each smoothing constant given or estimated by least squares of the one-step errors: the constants, the components, one-step fitted values and residuals, and forecasts with the prediction intervals of the additive-error state-space model. With crossing, when the series itself (of: value) or its total from now on (of: total) first reaches a threshold.",
+      "summary": "Exponential smoothing of a series -- simple (level), Holt (level and trend) or Holt-Winters (level, trend and additive or multiplicative season), each smoothing constant given or estimated by least squares of the one-step errors; or ets, which estimates the initial states too, can damp the trend, and chooses among the forms by AICc: the constants, the components, one-step fitted values and residuals, and forecasts with the prediction intervals of the additive-error state-space model. With crossing, when the series itself (of: value) or its total from now on (of: total) first reaches a threshold.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/exponential_smoothing.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
@@ -4127,12 +4127,29 @@
             "method": "seeded series of 40 to 60 values rounded to three places: a noisy level, a noisy line, a period-6 seasonal line",
             "tolerance": "objective 1e-9 (relative) at the reference's constants; ours at most 1e-6 above; constants 1e-3",
             "test": "src/smoothing/estimate.rs::statsmodels_reference::holt_winters_least_squares_matches_statsmodels"
+          },
+          {
+            "claim": "With states and constants given, the damped-trend seasonal recursion, its forecasts and its prediction intervals equal the additive-error state-space model's.",
+            "reference_kind": "reference_implementation",
+            "reference": "statsmodels 0.15.0, ETSModel(endog, error='add', trend='add', damped_trend=True, seasonal='add', seasonal_periods=6, initialization_method='known').smooth(params)",
+            "method": "one series: the sum of squared errors, the last three fitted values and 14 steps of forecasts with 90 % upper limits (the reference's error variance divides by n)",
+            "tolerance": "1e-9 (relative)",
+            "test": "src/smoothing/ets.rs::tests::the_damped_seasonal_recursion_and_its_intervals_match_statsmodels"
+          },
+          {
+            "claim": "Estimating states and constants together leaves no larger a sum of squared one-step errors than the reference, for each of the six forms.",
+            "reference_kind": "reference_implementation",
+            "reference": "statsmodels 0.15.0, ETSModel(..., initialization_method='estimated').fit(), the best of six starts",
+            "method": "one seasonal series, no trend, additive or damped trend, with and without a season of 6",
+            "tolerance": "at most 1e-6 above (relative)",
+            "test": "src/smoothing/ets.rs::tests::no_form_fits_worse_than_statsmodels"
           }
         ],
         "limits": [
           "Estimation is local (a 5-point grid per constant, then Nelder-Mead); a sum of squares with several minima may end at one that is not the least.",
           "Multiplicative seasonality gives point forecasts only: its forecast variance has no closed form.",
-          "The initial states are the classical ones (first value; first two values; the first cycle's mean and two cycles' slope), not optimised."
+          "The initial states of simple, holt and holt_winters are the classical ones (first value; first two values; the first cycle's mean and two cycles' slope), not optimised; ets estimates them.",
+          "ets has additive errors and an additive season only; its intervals take the chosen form and its constants as known, so they can be too narrow."
         ]
       },
       "performance": {

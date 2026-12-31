@@ -1309,7 +1309,7 @@ pub fn multiple_regression(
 ///
 /// # Input JSON
 ///
-/// `{ data, method, alpha?, beta?, gamma?, period?, seasonality?, horizon?, level? }`.
+/// `{ data, method, alpha?, beta?, gamma?, period?, seasonality?, trend?, horizon?, level?, crossing? }`.
 /// `method` is `"simple"` (level, `alpha`; at least 2 values), `"holt"` (level
 /// and trend, `alpha` and `beta`; at least 3) or `"holt_winters"` (level, trend
 /// and season, `alpha`, `beta`, `gamma` and `period` >= 2; at least two cycles,
@@ -1317,13 +1317,17 @@ pub fn multiple_regression(
 /// positive data). A constant given is used, in (0, 1); one left out is
 /// estimated by least squares of the one-step errors. A setting the method
 /// does not read, or `holt_winters` without `period`, is `invalid_option`.
+/// `"ets"` chooses the form itself: no trend, a trend or a damped one (or the
+/// `trend` given), without a season and, given a `period`, with one, by the
+/// small-sample Akaike criterion; it estimates its constants and its initial
+/// states, and reads neither constants nor `seasonality`.
 /// `horizon` steps are forecast (default 0); `level` is the intervals'
 /// (default 0.95).
 ///
 /// # Output JSON
 ///
-/// `{ alpha, beta, gamma, estimated, components: { level, trend, seasonal },
-/// fitted, residuals, sigma, level, forecasts: [{ step, mean, prediction:
+/// `{ alpha, beta, gamma, phi, estimated, form: { trend, seasonal, aicc } |
+/// null, components: { level, trend, seasonal }, fitted, residuals, sigma, level, forecasts: [{ step, mean, prediction:
 /// { lower, upper } | null }] }`: the constants used (`null` where the method
 /// has none) and the names of those estimated.
 /// `residuals` are `null` where `fitted` is the initialisation; `sigma` is the

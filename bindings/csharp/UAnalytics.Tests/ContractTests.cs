@@ -195,6 +195,8 @@ public class ContractTests
         ["SimpleRegression(predict)"] = c => Out(c.SimpleRegression(Positive, Positive.Select((v, i) => 2 * v + i % 3).ToArray(), [0, 5, 50], 0.9), AnalyticsJson.Default.RegressionResult),
         ["MultipleRegression"] = c => Out(c.MultipleRegression([[1, 2, 3, 4, 5, 6, 7, 8], [2, 1, 3, 2, 4, 3, 5, 4]], [5.1, 5.0, 9.2, 8.9, 13.1, 12.0, 17.2, 15.9], [[4.5, 9], [3, 6]], 0.9), AnalyticsJson.Default.MultipleRegressionResult),
         ["ExponentialSmoothing(estimated)"] = c => Out(c.ExponentialSmoothing(Seasonal(32, 4).Select(v => v + 10).ToArray(), SmoothingMethod.HoltWinters, period: 4, horizon: 3), AnalyticsJson.Default.ExponentialSmoothingResult),
+        ["ExponentialSmoothing(ets)"] = c => Out(c.ExponentialSmoothing(Seasonal(32, 4).Select(v => v + 10).ToArray(), SmoothingMethod.Ets, period: 4, horizon: 3), AnalyticsJson.Default.ExponentialSmoothingResult),
+        ["ExponentialSmoothing(ets damped)"] = c => Out(c.ExponentialSmoothing(Positive, SmoothingMethod.Ets, horizon: 3, trend: SmoothingTrend.Damped), AnalyticsJson.Default.ExponentialSmoothingResult),
         ["ExponentialSmoothing(simple)"] = c => Out(c.ExponentialSmoothing(Positive, SmoothingMethod.Simple, 0.4, horizon: 3), AnalyticsJson.Default.ExponentialSmoothingResult),
         ["ExponentialSmoothing(holt)"] = c => Out(c.ExponentialSmoothing(Positive, SmoothingMethod.Holt, 0.4, beta: 0.2, horizon: 3, level: 0.8), AnalyticsJson.Default.ExponentialSmoothingResult),
         ["ExponentialSmoothing(crossing)"] = c => Out(c.ExponentialSmoothing(Positive, SmoothingMethod.Holt, 0.4, beta: 0.2, horizon: 30, crossing: new Crossing(PassageOf.Total, Positive.Sum() / 4, Paths: 500, Seed: 3)), AnalyticsJson.Default.ExponentialSmoothingResult),

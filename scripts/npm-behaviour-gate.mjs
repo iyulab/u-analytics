@@ -365,4 +365,20 @@ const oneEach = refusal(() => m.hotelling_subgroup_contributions([1, 2], { ...s1
 ok(oneEach && oneEach.code === 'insufficient_data' && oneEach.parameter === 'reference.n',
   `a subgroup size of one: ${oneEach ? oneEach.code + ' ' + oneEach.parameter : 'no error'}`)
 
+// Exponential smoothing that chooses its form: the form and the damping cross the boundary, an
+// estimated constant that the form lacks is null, and a setting the method does not read is refused.
+const wave = Array.from({ length: 24 }, (_, i) => 10 + 2 * i + [3, -1, -4, 2][i % 4] + 0.1 * ((i * 7) % 5))
+const ets = m.exponential_smoothing({ data: wave, method: 'ets', period: 4, horizon: 4 })
+ok(ets.form.trend === 'additive' && ets.form.seasonal === true && Number.isFinite(ets.form.aicc) && ets.phi === null,
+  `ets form ${JSON.stringify(ets.form)} phi ${ets.phi}`)
+ok(ets.forecasts.length === 4 && Math.abs(ets.forecasts[0].mean - 61) < 1, `ets forecast ${JSON.stringify(ets.forecasts[0])}`)
+const damped = m.exponential_smoothing({ data: wave, method: 'ets', trend: 'damped' })
+ok(damped.form.trend === 'damped' && damped.phi >= 0.8 && damped.phi <= 0.98, `ets damped phi ${damped.phi}`)
+ok(m.exponential_smoothing({ data: wave, method: 'holt' }).form === null, 'form is null for a method that has one form')
+const upTrend = refusal(() => m.exponential_smoothing({ data: wave, method: 'ets', trend: 'up' }))
+ok(upTrend && upTrend.code === 'unknown_option' && upTrend.parameter === 'trend', `trend up: ${upTrend ? upTrend.code : 'no error'}`)
+const givenAlpha = refusal(() => m.exponential_smoothing({ data: wave, method: 'ets', alpha: 0.2 }))
+ok(givenAlpha && givenAlpha.code === 'invalid_option' && givenAlpha.parameter === 'alpha',
+  `ets with alpha: ${givenAlpha ? givenAlpha.code : 'no error'}`)
+
 console.log(`binding behaviour gate: ok (${checks} checks)`)

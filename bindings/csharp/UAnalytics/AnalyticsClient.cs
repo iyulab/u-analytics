@@ -1124,6 +1124,9 @@ public sealed class AnalyticsClient : IDisposable
     /// of the one-step errors and listed in <see cref="ExponentialSmoothingResult.Estimated"/>.
     /// A setting the method does not read, or Holt-Winters without a period, is refused as
     /// <c>invalid_option</c>.
+    /// <see cref="SmoothingMethod.Ets"/> (at least 5 values) chooses the form itself: no trend, a trend or a
+    /// damped one (or the <paramref name="trend"/> given), without a season and, given a
+    /// <paramref name="period"/>, with one; it estimates its constants and reads none.
     /// Forecasts <paramref name="horizon"/> steps (0 to 100 000) with the prediction intervals
     /// of the additive-error state-space model at <paramref name="level"/> (in (0, 1);
     /// <c>null</c> takes 0.95) — none for multiplicative seasonality. Each forecast also carries the
@@ -1133,7 +1136,8 @@ public sealed class AnalyticsClient : IDisposable
     /// </summary>
     public ExponentialSmoothingResult ExponentialSmoothing(double[] data, SmoothingMethod method,
         double? alpha = null, double? beta = null, double? gamma = null, int? period = null,
-        Seasonality? seasonality = null, int horizon = 0, double? level = null, Crossing? crossing = null)
+        Seasonality? seasonality = null, int horizon = 0, double? level = null, Crossing? crossing = null,
+        SmoothingTrend? trend = null)
         => Call(NativeInterop.uanalytics_exponential_smoothing, AnalyticsJson.Default.ExponentialSmoothingResult,
             ("data", Request.Nums("data", data)),
             ("method", Request.Option(method, AnalyticsJson.Default.SmoothingMethod)),
@@ -1142,6 +1146,7 @@ public sealed class AnalyticsClient : IDisposable
             ("gamma", Request.Num("gamma", gamma)),
             ("period", period is { } p ? JsonValue.Create(p) : null),
             ("seasonality", seasonality is { } s ? Request.Option(s, AnalyticsJson.Default.Seasonality) : null),
+            ("trend", trend is { } t ? Request.Option(t, AnalyticsJson.Default.SmoothingTrend) : null),
             ("horizon", JsonValue.Create(horizon)),
             ("level", Request.Num("level", level)),
             ("crossing", crossing is { } c ? new JsonObject

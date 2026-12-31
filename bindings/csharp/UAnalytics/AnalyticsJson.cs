@@ -72,6 +72,7 @@ namespace UAnalytics;
 [JsonSerializable(typeof(PredictionErrorsResult))]
 [JsonSerializable(typeof(ExponentialSmoothingResult))]
 [JsonSerializable(typeof(SmoothingMethod))]
+[JsonSerializable(typeof(SmoothingTrend))]
 [JsonSerializable(typeof(Seasonality))]
 [JsonSerializable(typeof(PassageOf))]
 [JsonSerializable(typeof(IReadOnlyList<DistributionFit>))]

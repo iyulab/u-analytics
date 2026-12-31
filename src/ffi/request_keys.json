@@ -218,7 +218,8 @@
           "enum": [
             "simple",
             "holt",
-            "holt_winters"
+            "holt_winters",
+            "ets"
           ]
         },
         "period": {},
@@ -226,6 +227,13 @@
           "enum": [
             "additive",
             "multiplicative"
+          ]
+        },
+        "trend": {
+          "enum": [
+            "none",
+            "additive",
+            "damped"
           ]
         }
       }

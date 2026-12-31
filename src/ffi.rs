@@ -1997,10 +1997,13 @@ wire_export!(
 );
 
 wire_export!(
-    /// Exponential smoothing `{data, method, alpha, beta?, gamma?, period?,
-    /// seasonality?, horizon?, level?}` → `{components: {level, trend, seasonal},
-    /// fitted, residuals, sigma, level, forecasts: [{step, mean, prediction}]}`,
-    /// the WebAssembly binding's `exponential_smoothing`.
+    /// Exponential smoothing `{data, method, alpha?, beta?, gamma?, period?,
+    /// seasonality?, trend?, horizon?, level?, crossing?}` → `{alpha, beta,
+    /// gamma, phi, form, estimated, components: {level, trend, seasonal},
+    /// fitted, residuals, sigma, level, forecasts, first_passage}`, the
+    /// WebAssembly binding's `exponential_smoothing`. Method `"ets"` estimates
+    /// the initial states with the constants and chooses the form (`trend`,
+    /// season of `period`) unless told.
     uanalytics_exponential_smoothing,
     crate::wire::SmoothingInputDto,
     |r| crate::wire::exponential_smoothing_dto(r)
@@ -2962,6 +2965,54 @@ mod tests {
             (Some(0.3), serde_json::json!(["beta"])),
             "{b}"
         );
+        // The form is chosen, and what decided it is there.
+        let (code, b) = call(
+            uanalytics_exponential_smoothing,
+            &serde_json::json!({ "data": data, "method": "ets", "period": 4, "horizon": 2 })
+                .to_string(),
+        );
+        assert_eq!(code, 0, "{b}");
+        assert_eq!(
+            (b["form"]["trend"].as_str(), b["form"]["seasonal"].as_bool()),
+            (Some("additive"), Some(true)),
+            "{b}"
+        );
+        assert!(b["form"]["aicc"].is_number() && b["phi"].is_null(), "{b}");
+        assert!(b["residuals"][0].is_number(), "{b}");
+        for (body, parameter, reason) in [
+            (
+                serde_json::json!({ "data": data, "method": "ets", "alpha": 0.2 }),
+                "alpha",
+                "invalid_option",
+            ),
+            (
+                serde_json::json!({ "data": data, "method": "holt", "trend": "damped" }),
+                "trend",
+                "invalid_option",
+            ),
+            (
+                serde_json::json!({ "data": data, "method": "ets", "trend": "up" }),
+                "trend",
+                "unknown_option",
+            ),
+            (
+                serde_json::json!({ "data": data, "method": "ets", "period": 1 }),
+                "period",
+                "parameter_out_of_range",
+            ),
+            (
+                serde_json::json!({ "data": [1, 2, 3, 4], "method": "ets" }),
+                "data",
+                "insufficient_data",
+            ),
+        ] {
+            let b = refuse(body);
+            assert_eq!(
+                (b["code"].as_str(), b["parameter"].as_str()),
+                (Some(reason), Some(parameter)),
+                "{b}"
+            );
+        }
         let b = refuse(serde_json::json!({ "data": data, "method": "holt_winters" }));
         assert_eq!(
             (b["code"].as_str(), b["parameter"].as_str()),

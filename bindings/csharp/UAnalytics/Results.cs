@@ -792,7 +792,27 @@ public enum SmoothingMethod
     [JsonStringEnumMemberName("holt")] Holt,
     /// <summary>Level, trend and season (Holt-Winters).</summary>
     [JsonStringEnumMemberName("holt_winters")] HoltWinters,
+    /// <summary>The form that suits the data, chosen by AICc, its initial states estimated with its constants.</summary>
+    [JsonStringEnumMemberName("ets")] Ets,
 }
+
+/// <summary>The trend of an <see cref="SmoothingMethod.Ets"/> form.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SmoothingTrend>))]
+public enum SmoothingTrend
+{
+    /// <summary>The level wanders, with no direction.</summary>
+    [JsonStringEnumMemberName("none")] None,
+    /// <summary>The forecasts go on by the last slope.</summary>
+    [JsonStringEnumMemberName("additive")] Additive,
+    /// <summary>The slope fades, and the forecasts level off.</summary>
+    [JsonStringEnumMemberName("damped")] Damped,
+}
+
+/// <summary>
+/// The form <see cref="SmoothingMethod.Ets"/> chose: its trend, whether it has a season of the period
+/// given, and its small-sample Akaike criterion, the smallest of the forms weighed.
+/// </summary>
+public sealed record SmoothingForm(SmoothingTrend Trend, bool Seasonal, double Aicc);
 
 /// <summary>What a <see cref="Crossing"/> follows to its level.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PassageOf>))]
@@ -817,7 +837,7 @@ public enum Seasonality
 /// <summary>
 /// Smoothed components, one value per observation; <see cref="Trend"/> is <c>null</c> for
 /// <see cref="SmoothingMethod.Simple"/>, <see cref="Seasonal"/> unless
-/// <see cref="SmoothingMethod.HoltWinters"/>.
+/// <see cref="SmoothingMethod.HoltWinters"/>, and each for an <see cref="SmoothingMethod.Ets"/> form without it.
 /// </summary>
 public sealed record SmoothingComponents(
     IReadOnlyList<double> Level, IReadOnlyList<double>? Trend, IReadOnlyList<double>? Seasonal);
@@ -861,9 +881,11 @@ public sealed record Crossing(PassageOf Of, double Threshold, IReadOnlyList<doub
 /// names of those <see cref="Estimated"/>, the components, one-step fitted values and residuals (<c>null</c>
 /// where the fitted value is the initialisation), <see cref="Sigma"/> the root mean squared
 /// one-step error, and the forecasts with prediction intervals at <see cref="Level"/>.
+/// <see cref="Phi"/> is what a step keeps of a damped slope; <see cref="Form"/> is <c>null</c> unless
+/// the method is <see cref="SmoothingMethod.Ets"/>.
 /// </summary>
 public sealed record ExponentialSmoothingResult(
-    double Alpha, double? Beta, double? Gamma, IReadOnlyList<string> Estimated,
+    double Alpha, double? Beta, double? Gamma, double? Phi, IReadOnlyList<string> Estimated, SmoothingForm? Form,
     SmoothingComponents Components, IReadOnlyList<double> Fitted, IReadOnlyList<double?> Residuals,
     double Sigma, double Level, IReadOnlyList<SmoothingForecast> Forecasts, FirstPassage? FirstPassage);
 
