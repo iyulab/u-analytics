@@ -23,6 +23,11 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 - `add_samples` on every control chart that has `add_sample` (`XBarRChart`, `XBarSChart`, `IndividualMRChart`, `PChart`, `NPChart`, `CChart`,
   `UChart`): takes many samples and computes the chart once, with the same result.
 
+### Changed
+
+- `mann_kendall_test` takes O(n log n) time and O(n) memory in place of O(n² log n) and O(n²): it no longer lists every pair of points.
+  The statistic is the same integer; Sen's slope is the same to rounding.
+
 ### Fixed
 
 - The control charts of the WebAssembly, C and .NET packages, and the short-run charts, computed the whole chart again for every point, and

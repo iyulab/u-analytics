@@ -14,6 +14,7 @@
 //! ```
 
 use crate::error::{check_option, check_series, TimeSeriesError};
+use crate::pairwise_slopes::{count_inversions, median_slope};
 use std::ops::RangeInclusive;
 use u_numflow::special;
 use u_numflow::stats;
@@ -1735,7 +1736,8 @@ pub struct MannKendallResult {
 ///
 /// # Complexity
 ///
-/// O(n² log n) — pairwise comparisons O(n²) plus median finding O(n² log n²).
+/// O(n log n) time and O(n) memory: neither the falling pairs nor the median
+/// slope are found by listing the pairs.
 ///
 /// # Returns
 ///
@@ -1759,27 +1761,15 @@ pub fn mann_kendall_test(data: &[f64]) -> Option<MannKendallResult> {
         return None;
     }
 
-    // Step 1: Compute S statistic
-    let mut s: i64 = 0;
-    for i in 0..n - 1 {
-        for j in (i + 1)..n {
-            let diff = data[j] - data[i];
-            if diff > 0.0 {
-                s += 1;
-            } else if diff < 0.0 {
-                s -= 1;
-            }
-        }
-    }
-
-    // Step 2: Compute tie groups
+    // Step 1: Compute tie groups
     let mut sorted: Vec<f64> = data.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).expect("finite values"));
 
-    // Tied means equal, as in S above: a tolerance in the unit of the data
+    // Tied means equal: a tolerance in the unit of the data
     // would call a whole series tied (or none of it) depending on whether it
     // is written in volts or picovolts.
     let mut tie_correction: f64 = 0.0;
+    let mut tied_pairs: u64 = 0;
     let mut current_count: usize = 1;
     for i in 1..sorted.len() {
         if sorted[i] == sorted[i - 1] {
@@ -1788,6 +1778,7 @@ pub fn mann_kendall_test(data: &[f64]) -> Option<MannKendallResult> {
             if current_count > 1 {
                 let t = current_count as f64;
                 tie_correction += t * (t - 1.0) * (2.0 * t + 5.0);
+                tied_pairs += pair_count(current_count);
             }
             current_count = 1;
         }
@@ -1795,7 +1786,14 @@ pub fn mann_kendall_test(data: &[f64]) -> Option<MannKendallResult> {
     if current_count > 1 {
         let t = current_count as f64;
         tie_correction += t * (t - 1.0) * (2.0 * t + 5.0);
+        tied_pairs += pair_count(current_count);
     }
+
+    // Step 2: S = rising pairs - falling pairs. The falling ones are the
+    // inversions of the series, which a merge sort counts.
+    let falling = count_inversions(&mut data.to_vec());
+    let rising = pair_count(n) - tied_pairs - falling;
+    let s = rising as i64 - falling as i64;
 
     // Step 3: Variance with tie correction
     let nf = n as f64;
@@ -1823,20 +1821,7 @@ pub fn mann_kendall_test(data: &[f64]) -> Option<MannKendallResult> {
     let kendall_tau = (2 * s) as f64 / (nf * (nf - 1.0));
 
     // Step 7: Sen's slope = median of pairwise slopes
-    let mut slopes = Vec::with_capacity(n * (n - 1) / 2);
-    for i in 0..n - 1 {
-        for j in (i + 1)..n {
-            let dx = (j - i) as f64;
-            slopes.push((data[j] - data[i]) / dx);
-        }
-    }
-    slopes.sort_by(|a, b| a.partial_cmp(b).expect("finite values"));
-    let m = slopes.len();
-    let sen_slope = if m % 2 == 0 {
-        (slopes[m / 2 - 1] + slopes[m / 2]) / 2.0
-    } else {
-        slopes[m / 2]
-    };
+    let sen_slope = median_slope(data);
 
     Some(MannKendallResult {
         s_statistic: s,
@@ -1846,6 +1831,12 @@ pub fn mann_kendall_test(data: &[f64]) -> Option<MannKendallResult> {
         kendall_tau,
         sen_slope,
     })
+}
+
+/// Number of pairs among `n` things.
+fn pair_count(n: usize) -> u64 {
+    let n = n as u64;
+    n * n.saturating_sub(1) / 2
 }
 
 /// Natural log of n! using Stirling/ln_gamma for large values.
