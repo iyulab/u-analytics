@@ -49,6 +49,7 @@ pub mod distribution;
 pub mod equivalence;
 pub mod error;
 pub mod msa;
+mod pairwise_slopes;
 pub mod point_process;
 pub mod regression;
 pub mod seasonality;
