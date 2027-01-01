@@ -25,6 +25,8 @@ namespace UAnalytics;
 [JsonSerializable(typeof(IReadOnlyList<ChartPoint>))]
 [JsonSerializable(typeof(IReadOnlyList<CounterIncrement>))]
 [JsonSerializable(typeof(IReadOnlyList<CounterTotal>))]
+[JsonSerializable(typeof(IReadOnlyList<CounterStall>))]
+[JsonSerializable(typeof(TwoByTwoEffectsResult))]
 [JsonSerializable(typeof(PChartResult))]
 [JsonSerializable(typeof(LaneyPChartResult))]
 [JsonSerializable(typeof(LaneyPStandardResult))]

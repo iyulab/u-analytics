@@ -28,18 +28,22 @@
 - **Cumulative counters**: `CounterIncrements` — how much a meter or counter advanced
   between readings, each step `Normal`, `Declared` (a reset or replacement you pass as
   `CounterDiscontinuity`), `Wrap` (through the register's `modulus`) or `Unexplained`
-  (no increase guessed) — and `CounterTotals` over intervals
+  (no increase guessed) — `CounterTotals` over intervals, and `CounterStalls`: where the
+  counter stood still, and whether the next step made up for it (a late reading) or not
 - **Hypothesis tests**: t (one-sample, Welch, paired), equivalence by two one-sided tests
   (`TostOneSample`, `TostPaired`, `TostTwoSample`), Mann-Whitney, Wilcoxon,
   Jarque-Bera, Shapiro-Wilk, Anderson-Darling, Mann-Kendall, ANOVA, Kruskal-Wallis, Levene, Bartlett,
   χ² goodness of fit and independence, Fisher's exact; Bonferroni and
   Benjamini-Hochberg adjustment
+- **Size of a difference**: `TwoByTwoEffects` — relative risk, odds ratio and risk
+  difference of a 2×2 table with score intervals, cells of 0 included
 - **Tolerance intervals**: `ToleranceInterval` — the normal (P, γ) interval `mean ± k·s` of a
   sample, one- or two-sided (`Sided`), and `ToleranceFactor` for the factor `k` alone. `k` is the
   root of the exact confidence equation, not a table's approximation
 - **Stationarity**: `AdfTest` (augmented Dickey-Fuller)
 - **Change detection**: changepoints in one series or several aligned ones
   (`DetectChangepointsMulti`), `Cusum` and `Ewma` charts for small sustained shifts,
+  `PoissonCusum` for event counts with an expected count of their own,
   period estimation, spectral residual scoring
 - **Correlation and regression**: correlation matrices, simple linear regression
 - **Distribution fitting**: best-fit selection across candidate distributions

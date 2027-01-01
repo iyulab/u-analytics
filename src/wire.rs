@@ -2357,36 +2357,33 @@ pub(crate) mod hypothesis {
         Ok(adjusted.expect("probabilities in [0, 1] are adjusted"))
     }
 
-    pub(crate) fn fisher_exact_dto(table: &serde_json::Value) -> Result<TestResultDto, WireError> {
-        let rows = as_array(table, "table", "a 2 x 2 array of counts")?;
-        if rows.len() != 2 {
-            return Err(WireError::new(
+    /// The cells `[a, b, c, d]` of `[[a, b], [c, d]]`, whole counts.
+    fn two_by_two_cells(table: &serde_json::Value) -> Result<[u64; 4], WireError> {
+        let two = |got: usize, index: Option<usize>, at: String, what: &str| {
+            if got == 2 {
+                return Ok(());
+            }
+            Err(WireError::new(
                 code::DIMENSION_MISMATCH,
-                None,
-                format!(
-                    "table: Fisher's exact test takes 2 rows, got {}",
-                    rows.len()
-                ),
+                index,
+                format!("{at}: a 2 x 2 table has 2 {what}, got {got}"),
             )
-            .about("table"));
-        }
-        let mut cells = Vec::with_capacity(4);
+            .about("table"))
+        };
+        let rows = as_array(table, "table", "a 2 x 2 array of counts")?;
+        two(rows.len(), None, "table".to_owned(), "rows")?;
+        let mut cells = [0; 4];
         for (i, row) in rows.iter().enumerate() {
             let row = count_rows(row, &format!("table[{i}]"))?;
-            if row.len() != 2 {
-                return Err(WireError::new(
-                    code::DIMENSION_MISMATCH,
-                    Some(i),
-                    format!(
-                        "table[{i}]: Fisher's exact test takes 2 columns, got {}",
-                        row.len()
-                    ),
-                )
-                .about("table"));
-            }
-            cells.extend(row);
+            two(row.len(), Some(i), format!("table[{i}]"), "columns")?;
+            cells[2 * i..2 * i + 2].copy_from_slice(&row);
         }
-        crate::testing::fisher_exact_test(cells[0], cells[1], cells[2], cells[3])
+        Ok(cells)
+    }
+
+    pub(crate) fn fisher_exact_dto(table: &serde_json::Value) -> Result<TestResultDto, WireError> {
+        let [a, b, c, d] = two_by_two_cells(table)?;
+        crate::testing::fisher_exact_test(a, b, c, d)
             .map(Into::into)
             .ok_or_else(|| {
                 WireError::degenerate_data(
@@ -2394,6 +2391,89 @@ pub(crate) mod hypothesis {
                 )
                 .about("table")
             })
+    }
+
+    /// A ratio and its interval. `estimate` is `null` when it divides by 0,
+    /// `upper` when the data put no upper bound on the ratio.
+    #[derive(Serialize, Debug)]
+    #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+    #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+    #[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+    pub(crate) struct RatioEstimateDto {
+        pub(crate) estimate: Option<f64>,
+        /// 0 when the data put no lower bound on the ratio.
+        pub(crate) lower: f64,
+        pub(crate) upper: Option<f64>,
+    }
+
+    impl From<crate::two_by_two::RatioEstimate> for RatioEstimateDto {
+        fn from(r: crate::two_by_two::RatioEstimate) -> Self {
+            RatioEstimateDto {
+                estimate: r.estimate,
+                lower: r.lower,
+                upper: r.upper,
+            }
+        }
+    }
+
+    /// A difference of two proportions and its interval.
+    #[derive(Serialize, Debug)]
+    #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+    #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+    pub(crate) struct DifferenceEstimateDto {
+        pub(crate) estimate: f64,
+        pub(crate) lower: f64,
+        pub(crate) upper: f64,
+    }
+
+    /// How much the proportion of the first column differs between the rows.
+    #[derive(Serialize, Debug)]
+    #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+    #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+    pub(crate) struct TwoByTwoEffectsDto {
+        /// The first row's proportion, `a / (a + b)`.
+        pub(crate) risk1: f64,
+        /// The second row's proportion, `c / (c + d)`.
+        pub(crate) risk2: f64,
+        /// `risk1 / risk2`.
+        pub(crate) relative_risk: RatioEstimateDto,
+        /// `(a d) / (b c)`.
+        pub(crate) odds_ratio: RatioEstimateDto,
+        /// `risk1 - risk2`.
+        pub(crate) risk_difference: DifferenceEstimateDto,
+    }
+
+    pub(crate) fn two_by_two_effects_dto(
+        table: &serde_json::Value,
+        confidence: Option<f64>,
+    ) -> Result<TwoByTwoEffectsDto, WireError> {
+        let [a, b, c, d] = two_by_two_cells(table)?;
+        for (i, row) in [(a, b), (c, d)].into_iter().enumerate() {
+            if row == (0, 0) {
+                let mut e = WireError::degenerate_data(format!(
+                    "table[{i}]: the row is empty, so it has no proportion"
+                ))
+                .about("table");
+                e.index = Some(i);
+                return Err(e);
+            }
+        }
+        let confidence = confidence.unwrap_or(0.95);
+        finite_scalar("confidence", confidence)?;
+        chart_parameter("confidence", confidence, Bound::Open(0.0), Bound::Open(1.0))?;
+        let e = crate::two_by_two::two_by_two_effects(a, b, c, d, confidence)
+            .expect("the rows and the confidence were checked above");
+        Ok(TwoByTwoEffectsDto {
+            risk1: e.risk1,
+            risk2: e.risk2,
+            relative_risk: e.relative_risk.into(),
+            odds_ratio: e.odds_ratio.into(),
+            risk_difference: DifferenceEstimateDto {
+                estimate: e.risk_difference.estimate,
+                lower: e.risk_difference.lower,
+                upper: e.risk_difference.upper,
+            },
+        })
     }
 }
 
@@ -3465,6 +3545,47 @@ fn side_name(side: crate::detection::Side) -> &'static str {
         .expect("SIDES names every side")
 }
 
+#[derive(Deserialize)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PoissonCusumInputDto {
+    /// The events seen at each point, whole numbers.
+    #[cfg_attr(feature = "wasm", tsify(type = "number[]"))]
+    #[cfg_attr(all(test, feature = "wasm"), schemars(with = "Vec<u64>"))]
+    pub(crate) counts: serde_json::Value,
+    /// The events expected at each point, >= 0.
+    pub(crate) expected: Vec<f64>,
+    /// The rise to look for, as a multiple of the expected count (> 1); on the
+    /// lower side, the fall to the expected count divided by it.
+    pub(crate) ratio: f64,
+    #[serde(default = "default_cusum_h")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    pub(crate) h: f64,
+    /// Which shifts signal: `"both"` (default), `"upper"` (more events than
+    /// expected) or `"lower"`.
+    #[serde(default = "default_side")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[cfg_attr(feature = "wasm", tsify(type = "\"both\" | \"upper\" | \"lower\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::side")
+    )]
+    pub(crate) side: String,
+    /// What the chart does after a signal: `"continue"` (default -- the
+    /// statistic carries on, and every point past the limit signals) or
+    /// `"restart"` (it starts over, so each signal is one alarm).
+    #[serde(default = "default_after_signal")]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[cfg_attr(feature = "wasm", tsify(type = "\"continue\" | \"restart\""))]
+    #[cfg_attr(
+        all(test, feature = "wasm"),
+        schemars(schema_with = "crate::wire::card_schema::after_signal")
+    )]
+    pub(crate) after_signal: String,
+}
+
 fn default_cusum_k() -> f64 {
     0.5
 }
@@ -3627,13 +3748,16 @@ pub(crate) fn cusum_dto(input: CusumInputDto) -> Result<CusumDto, WireError> {
         .with_side(side)
         .with_after_signal(after_signal);
 
-    let results = chart.analyze(&input.data);
+    Ok(cusum_answer(h, chart.analyze(&input.data)))
+}
+
+fn cusum_answer(h: f64, results: Vec<crate::detection::CusumResult>) -> CusumDto {
     let signal_indices: Vec<usize> = results
         .iter()
         .filter(|r| r.signal)
         .map(|r| r.index)
         .collect();
-    Ok(CusumDto {
+    CusumDto {
         h,
         in_control: signal_indices.is_empty(),
         signal_indices,
@@ -3647,7 +3771,57 @@ pub(crate) fn cusum_dto(input: CusumInputDto) -> Result<CusumDto, WireError> {
                 signal_side: r.signal_side.map(side_name),
             })
             .collect(),
-    })
+    }
+}
+
+pub(crate) fn poisson_cusum_dto(input: PoissonCusumInputDto) -> Result<CusumDto, WireError> {
+    let counts = count_rows(&input.counts, "counts")?;
+    if counts.is_empty() {
+        return Err(WireError::empty_input("counts"));
+    }
+    let expected = input.expected;
+    if expected.len() != counts.len() {
+        return Err(WireError::new(
+            code::DIMENSION_MISMATCH,
+            None,
+            format!(
+                "expected has {} values but counts has {}; the chart pairs them",
+                expected.len(),
+                counts.len()
+            ),
+        )
+        .about("expected")
+        .with("expected", Detail::Num(counts.len() as f64))
+        .with("got", Detail::Num(expected.len() as f64)));
+    }
+    each_within(&expected, "expected", Bound::Closed(0.0), Bound::Unbounded)?;
+    let impossible = |(&count, &mean): (&u64, &f64)| count > 0 && mean == 0.0;
+    if let Some(i) = counts.iter().zip(&expected).position(impossible) {
+        let mut e = WireError::out_of_range(
+            "expected",
+            Bound::Open(0.0),
+            Bound::Unbounded,
+            0.0,
+            format!(
+                "expected[{i}]: must be above 0 where counts[{i}] is {}, got 0",
+                counts[i]
+            ),
+        );
+        e.index = Some(i);
+        return Err(e);
+    }
+    let side = named("side", &input.side, &SIDES)?;
+    let after_signal = named("after_signal", &input.after_signal, &AFTER_SIGNAL)?;
+    let (ratio, h) = (input.ratio, input.h);
+    chart_parameter("ratio", ratio, Bound::Open(1.0), Bound::Unbounded)?;
+    chart_parameter("h", h, Bound::Open(0.0), Bound::Unbounded)?;
+    let results = crate::detection::PoissonCusum::with_params(ratio, h)
+        .expect("ratio and h were checked above")
+        .with_side(side)
+        .with_after_signal(after_signal)
+        .analyze(&counts, &expected)
+        .expect("counts and expected were checked above");
+    Ok(cusum_answer(h, results))
 }
 
 pub(crate) fn ewma_dto(input: EwmaInputDto) -> Result<EwmaDto, WireError> {
@@ -8276,8 +8450,8 @@ pub(crate) mod short_run {
 pub(crate) mod counter {
     use super::*;
     use crate::counter::{
-        counter_increments, counter_totals, CounterError, CounterIncrement, CounterOptions,
-        Discontinuity, IncrementKind,
+        counter_increments, counter_stalls, counter_totals, CounterError, CounterIncrement,
+        CounterOptions, Discontinuity, IncrementKind, StallOptions,
     };
 
     /// A reset or replacement the caller declares: when, the register's value
@@ -8332,6 +8506,37 @@ pub(crate) mod counter {
         }
     }
 
+    /// The settings of a search for stalls: those of the increments, and what a
+    /// pair without an increase is compared with.
+    #[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+    #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+    #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+    #[serde(deny_unknown_fields)]
+    pub(crate) struct CounterStallOptionsDto {
+        /// The value at which the register returns to 0.
+        #[serde(default)]
+        #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
+        pub(crate) modulus: Option<f64>,
+        /// The most the counter can advance per unit of time.
+        #[serde(default)]
+        #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
+        pub(crate) max_rate: Option<f64>,
+        /// Resets and replacements, in time order.
+        #[serde(default)]
+        #[cfg_attr(feature = "wasm", tsify(optional))]
+        pub(crate) discontinuities: Vec<DiscontinuityDto>,
+        /// Comparable pairs taken on each side, a whole number >= 2. Omitted: 7.
+        #[serde(default)]
+        #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
+        pub(crate) window: Option<Whole>,
+        /// The number of pairs after which the counter's habits repeat, a whole
+        /// number >= 2 (7 for daily readings with a weekly rhythm). Omitted: a
+        /// pair is compared with its neighbours.
+        #[serde(default)]
+        #[cfg_attr(feature = "wasm", tsify(optional, type = "number | null"))]
+        pub(crate) cycle: Option<Whole>,
+    }
+
     /// How much the counter advanced between two neighbouring readings.
     #[derive(Serialize, Debug, PartialEq)]
     #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
@@ -8376,6 +8581,32 @@ pub(crate) mod counter {
         pub(crate) increase: f64,
         pub(crate) pairs: usize,
         pub(crate) unexplained: usize,
+    }
+
+    /// A stretch in which a counter that usually advances did not, and the step
+    /// after it.
+    #[derive(Serialize, Debug, PartialEq)]
+    #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+    #[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+    #[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+    pub(crate) struct CounterStallDto {
+        /// The position of the first pair without an increase: the pair of
+        /// readings `first` and `first + 1`.
+        pub(crate) first: usize,
+        /// How many pairs in a row had none.
+        pub(crate) pairs: usize,
+        pub(crate) start: f64,
+        pub(crate) end: f64,
+        /// What the counter usually advances in that time.
+        pub(crate) missing: f64,
+        /// How much more than usual it advanced in the next pair; `null`
+        /// without a next pair, or when that pair's increase is unknown.
+        pub(crate) excess: Option<f64>,
+        /// How much an advance over that time usually varies.
+        pub(crate) spread: f64,
+        /// The smaller of `missing` and `excess` in units of `spread`; `null`
+        /// without an `excess` or with a `spread` of 0.
+        pub(crate) score: Option<f64>,
     }
 
     fn refusal(e: CounterError) -> WireError {
@@ -8432,6 +8663,17 @@ pub(crate) mod counter {
                 e.index = Some(index);
                 e
             }
+            CounterError::TooSmall {
+                parameter,
+                min,
+                got,
+            } => WireError::out_of_range(
+                parameter,
+                Bound::Closed(min as f64),
+                Bound::Unbounded,
+                got as f64,
+                message,
+            ),
             CounterError::TwoInOnePair { index } => {
                 WireError::new(code::INVALID_OPTION, Some(index), message).about("discontinuities")
             }
@@ -8452,6 +8694,26 @@ pub(crate) mod counter {
         pub(crate) max_rate: Option<f64>,
         #[serde(default)]
         pub(crate) discontinuities: Vec<DiscontinuityDto>,
+    }
+
+    /// The C ABI's request for the stalls: the increments' request and what a
+    /// pair is compared with.
+    #[cfg(feature = "ffi")]
+    #[derive(Deserialize, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub(crate) struct CounterStallsRequestDto {
+        pub(crate) times: Vec<f64>,
+        pub(crate) values: Vec<f64>,
+        #[serde(default)]
+        pub(crate) modulus: Option<f64>,
+        #[serde(default)]
+        pub(crate) max_rate: Option<f64>,
+        #[serde(default)]
+        pub(crate) discontinuities: Vec<DiscontinuityDto>,
+        #[serde(default)]
+        pub(crate) window: Option<Whole>,
+        #[serde(default)]
+        pub(crate) cycle: Option<Whole>,
     }
 
     /// The C ABI's request for the totals: the increments' request and the
@@ -8492,6 +8754,47 @@ pub(crate) mod counter {
         counter_increments(times, values, &options.into())
             .map(|v| v.into_iter().map(Into::into).collect())
             .map_err(refusal)
+    }
+
+    pub(crate) fn stalls_dto(
+        times: &[f64],
+        values: &[f64],
+        options: CounterStallOptionsDto,
+    ) -> Result<Vec<CounterStallDto>, WireError> {
+        let counter = CounterOptionsDto {
+            modulus: options.modulus,
+            max_rate: options.max_rate,
+            discontinuities: options.discontinuities,
+        };
+        let increments = counter_increments(times, values, &(&counter).into()).map_err(refusal)?;
+        // As sent, so that -1 is refused like 1: out of range.
+        let whole = |parameter, value: Option<Whole>| -> Result<Option<usize>, WireError> {
+            match value {
+                Some(Whole(v)) => {
+                    chart_parameter(parameter, v, Bound::Closed(2.0), Bound::Unbounded)?;
+                    Ok(Some(Whole(v).count()))
+                }
+                None => Ok(None),
+            }
+        };
+        let options = StallOptions {
+            window: whole("window", options.window)?.unwrap_or(StallOptions::default().window),
+            cycle: whole("cycle", options.cycle)?,
+        };
+        Ok(counter_stalls(&increments, &options)
+            .map_err(refusal)?
+            .into_iter()
+            .map(|s| CounterStallDto {
+                first: s.first,
+                pairs: s.pairs,
+                start: s.start,
+                end: s.end,
+                missing: s.missing,
+                excess: s.excess,
+                spread: s.spread,
+                score: s.score,
+            })
+            .collect())
     }
 
     pub(crate) fn totals_dto(
@@ -9923,5 +10226,103 @@ mod hotelling_contributions_wire {
             )),
             ("insufficient_data", Some("reference.n".into()), None)
         );
+    }
+}
+
+#[cfg(test)]
+mod count_wire_tests {
+    use super::counter::{stalls_dto, CounterStallOptionsDto};
+    use super::hypothesis::two_by_two_effects_dto;
+    use super::*;
+    use serde_json::json;
+
+    fn refusal<T: std::fmt::Debug>(
+        r: Result<T, WireError>,
+    ) -> (&'static str, String, Option<usize>) {
+        let e = r.unwrap_err();
+        let parameter = e.parameter.clone().unwrap_or_default().into_owned();
+        (e.code, parameter, e.index)
+    }
+
+    fn chart(v: serde_json::Value) -> Result<CusumDto, WireError> {
+        poisson_cusum_dto(serde_json::from_value(v).expect("the request's shape"))
+    }
+
+    #[test]
+    fn a_poisson_cusum_answers_like_a_cusum_and_names_what_it_refuses() {
+        let c = chart(json!({ "counts": [2, 9, 9], "expected": [2, 2, 2], "ratio": 2 })).unwrap();
+        assert_eq!((c.h, c.signal_indices), (5.0, vec![2]));
+        assert_eq!(c.points[2].signal_side, Some("upper"));
+
+        let of = |counts: serde_json::Value, expected: serde_json::Value| {
+            refusal(chart(
+                json!({ "counts": counts, "expected": expected, "ratio": 2 }),
+            ))
+        };
+        let at = |code, parameter: &str, index| (code, parameter.to_owned(), index);
+        assert_eq!(of(json!([]), json!([])), at("empty_input", "counts", None));
+        assert_eq!(
+            of(json!([1, -1]), json!([1, 1])),
+            at("count_not_whole", "counts", Some(1))
+        );
+        assert_eq!(
+            of(json!([1]), json!([1, 1])),
+            at("dimension_mismatch", "expected", None)
+        );
+        assert_eq!(
+            of(json!([1, 1]), json!([1, -1])),
+            at("parameter_out_of_range", "expected", Some(1))
+        );
+        assert_eq!(
+            of(json!([0, 1]), json!([0, 0])),
+            at("parameter_out_of_range", "expected", Some(1))
+        );
+        let ratio = refusal(chart(json!({ "counts": [1], "expected": [1], "ratio": 1 })));
+        assert_eq!(ratio, at("parameter_out_of_range", "ratio", None));
+    }
+
+    #[test]
+    fn two_by_two_effects_name_what_they_refuse() {
+        let of = |t: serde_json::Value, c| refusal(two_by_two_effects_dto(&t, c));
+        let at = |code, parameter: &str, index| (code, parameter.to_owned(), index);
+        assert_eq!(
+            of(json!([[1, 2]]), None),
+            at("dimension_mismatch", "table", None)
+        );
+        assert_eq!(
+            of(json!([[1, 2], [1]]), None),
+            at("dimension_mismatch", "table", Some(1))
+        );
+        assert_eq!(
+            of(json!([[1, 2], [0, 0]]), None),
+            at("degenerate_data", "table", Some(1))
+        );
+        assert_eq!(
+            of(json!([[1, 2], [3, 4]]), Some(95.0)),
+            at("parameter_out_of_range", "confidence", None)
+        );
+        let open = two_by_two_effects_dto(&json!([[3, 7], [0, 10]]), None).unwrap();
+        assert!(open.relative_risk.upper.is_none() && open.relative_risk.estimate.is_none());
+    }
+
+    #[test]
+    fn stalls_take_the_counter_settings_and_refuse_small_windows() {
+        let times: Vec<f64> = (0..10).map(f64::from).collect();
+        // A register of 100 that passes 0 while it is read late.
+        let values = [60.0, 70.0, 80.0, 90.0, 90.0, 10.0, 20.0, 31.0, 40.0, 51.0];
+        let options = |v: serde_json::Value| -> CounterStallOptionsDto {
+            serde_json::from_value(v).expect("the options' shape")
+        };
+        let s = stalls_dto(&times, &values, options(json!({ "modulus": 100 }))).unwrap();
+        assert_eq!((s.len(), s[0].first, s[0].excess), (1, 3, Some(10.0)));
+        for (given, name) in [
+            (json!({ "window": -1 }), "window"),
+            (json!({ "cycle": 1 }), "cycle"),
+        ] {
+            assert_eq!(
+                refusal(stalls_dto(&times, &values, options(given))),
+                ("parameter_out_of_range", name.to_owned(), None)
+            );
+        }
     }
 }

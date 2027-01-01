@@ -6,6 +6,7 @@
 //!
 //! # Online Detection (Sequential Surveillance)
 //!
+//! - [`PoissonCusum`] — the CUSUM of event counts, each against its own expected count (Lucas, 1985)
 //! - [`Cusum`] — Cumulative Sum chart (Page, 1954) for detecting small persistent shifts
 //! - [`Ewma`] — Exponentially Weighted Moving Average chart (Roberts, 1959)
 //!
@@ -31,12 +32,14 @@ mod cusum;
 mod ewma;
 mod monitor;
 mod pelt;
+mod poisson_cusum;
 mod spectral_residual;
 
 pub use cusum::{Cusum, CusumResult};
 pub use ewma::{Ewma, EwmaResult};
 pub use monitor::{AfterSignal, Side};
 pub use pelt::{CostFunction, MultiPeltResult, Pelt, PeltResult, Penalty};
+pub use poisson_cusum::PoissonCusum;
 #[cfg(any(feature = "wasm", feature = "ffi"))]
 pub(crate) use spectral_residual::CountOption as SrCountOption;
 pub use spectral_residual::{

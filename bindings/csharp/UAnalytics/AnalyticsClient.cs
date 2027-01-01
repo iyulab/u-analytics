@@ -843,6 +843,18 @@ public sealed class AnalyticsClient : IDisposable
         => Call(NativeInterop.uanalytics_fisher_exact_test, AnalyticsJson.Default.TestResult,
             ("table", Request.Counts(table)));
 
+    /// <summary>
+    /// How much the proportion of the first column differs between the rows of a 2×2
+    /// <paramref name="table"/> of whole counts <c>[[a, b], [c, d]]</c>: the relative risk, the odds
+    /// ratio and the risk difference, each with its score interval (Miettinen-Nurminen) at
+    /// <paramref name="confidence"/> (in (0, 1), default 0.95). Cells of 0 are used as they are: a
+    /// ratio that divides by 0 has no estimate, and an interval the data leave open has a
+    /// <c>Lower</c> of 0 or no <c>Upper</c>. A row may not be empty.
+    /// </summary>
+    public TwoByTwoEffectsResult TwoByTwoEffects(long[][] table, double? confidence = null)
+        => Call(NativeInterop.uanalytics_two_by_two_effects, AnalyticsJson.Default.TwoByTwoEffectsResult,
+            ("table", Request.Counts(table)), ("confidence", Request.Num("confidence", confidence)));
+
     /// <summary>Bonferroni-adjusted p-values, in input order.</summary>
     public IReadOnlyList<double> BonferroniCorrection(double[] pValues)
         => Call(NativeInterop.uanalytics_bonferroni_correction, AnalyticsJson.Default.ValuesBody,
@@ -887,6 +899,28 @@ public sealed class AnalyticsClient : IDisposable
             ("times", Request.Nums("times", times)),
             ("values", Request.Nums("values", values)),
             ("edges", Request.Nums("edges", edges)),
+            ("modulus", Request.Num("modulus", modulus)),
+            ("max_rate", Request.Num("max_rate", maxRate)),
+            ("discontinuities", Discontinuities(discontinuities)));
+
+    /// <summary>
+    /// The stretches in which a counter stood still though it usually advances, in time order, and
+    /// whether the next step made up for it. <c>Missing</c> is what it usually advances in that time
+    /// and <c>Excess</c> how much more than usual it advanced in the pair after: alike, it ran on and
+    /// its readings were late; an <c>Excess</c> near 0 means it had stopped.
+    /// <paramref name="window"/> is how many comparable pairs are taken on each side (≥ 2, default
+    /// 7), <paramref name="cycle"/> the number of pairs after which the counter's habits repeat (≥ 2;
+    /// 7 for daily readings with a weekly rhythm), so that a day on which it always rests is no stall.
+    /// The other settings are those of <see cref="CounterIncrements"/>.
+    /// </summary>
+    public IReadOnlyList<CounterStall> CounterStalls(double[] times, double[] values,
+        int? window = null, int? cycle = null,
+        double? modulus = null, double? maxRate = null, IReadOnlyList<CounterDiscontinuity>? discontinuities = null)
+        => Call(NativeInterop.uanalytics_counter_stalls, AnalyticsJson.Default.IReadOnlyListCounterStall,
+            ("times", Request.Nums("times", times)),
+            ("values", Request.Nums("values", values)),
+            ("window", window is { } w ? JsonValue.Create(w) : null),
+            ("cycle", cycle is { } n ? JsonValue.Create(n) : null),
             ("modulus", Request.Num("modulus", modulus)),
             ("max_rate", Request.Num("max_rate", maxRate)),
             ("discontinuities", Discontinuities(discontinuities)));
@@ -991,12 +1025,33 @@ public sealed class AnalyticsClient : IDisposable
     /// <paramref name="side"/> picks the shifts that signal (default both) and
     /// <paramref name="afterSignal"/> whether the chart carries on after a signal (default) or
     /// starts over, so that each signal is one alarm.
+    /// With the defaults a false signal comes every 465 points or so for normal data. Counts
+    /// standardized by <c>(x - E) / sqrt(E)</c> signal falsely more often the fewer are expected:
+    /// use <see cref="PoissonCusum"/>.
     /// </summary>
     public CusumResult Cusum(double[] data, double target, double sigma, double? k = null, double? h = null,
         ShiftSide? side = null, AfterSignal? afterSignal = null)
         => Call(NativeInterop.uanalytics_cusum, AnalyticsJson.Default.CusumResult,
             ("data", Request.Nums("data", data)), ("target", Request.Num("target", target)),
             ("sigma", Request.Num("sigma", sigma)), ("k", Request.Num("k", k)), ("h", Request.Num("h", h)),
+            ("side", side is { } s ? Request.Option(s, AnalyticsJson.Default.ShiftSide) : null),
+            ("after_signal", afterSignal is { } a ? Request.Option(a, AnalyticsJson.Default.AfterSignal) : null));
+
+    /// <summary>
+    /// CUSUM chart of event <paramref name="counts"/>, each against its own
+    /// <paramref name="expected"/> count (Poisson; 0 only where the count is 0). It looks for a rate
+    /// <paramref name="ratio"/> (&gt; 1) times the expected one and, on the lower side, for the
+    /// expected one divided by it. <paramref name="h"/> is the decision interval on the
+    /// log-likelihood scale (&gt; 0, default 5): the average number of points to a false signal is at
+    /// least <c>e^h</c> on one side and <c>e^h / 2</c> on both, whatever the expected counts are.
+    /// <paramref name="side"/>, <paramref name="afterSignal"/> and the result are those of
+    /// <see cref="Cusum"/>.
+    /// </summary>
+    public CusumResult PoissonCusum(ulong[] counts, double[] expected, double ratio, double? h = null,
+        ShiftSide? side = null, AfterSignal? afterSignal = null)
+        => Call(NativeInterop.uanalytics_poisson_cusum, AnalyticsJson.Default.CusumResult,
+            ("counts", Request.Counts(counts)), ("expected", Request.Nums("expected", expected)),
+            ("ratio", Request.Num("ratio", ratio)), ("h", Request.Num("h", h)),
             ("side", side is { } s ? Request.Option(s, AnalyticsJson.Default.ShiftSide) : null),
             ("after_signal", afterSignal is { } a ? Request.Option(a, AnalyticsJson.Default.AfterSignal) : null));
 

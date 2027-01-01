@@ -190,6 +190,46 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void A_late_reading_is_told_from_a_counter_that_stopped()
+    {
+        double[] times = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        var late = Assert.Single(_client.CounterStalls(times, [0, 10, 19, 30, 40, 40, 61, 70, 81, 91]));
+        Assert.Equal((4, 4.0, 5.0), (late.First, late.Start, late.End));
+        Assert.Equal((10.0, 11.0), (late.Missing, late.Excess));
+        var stopped = Assert.Single(_client.CounterStalls(times, [0, 10, 19, 30, 40, 40, 50, 59, 70, 80]));
+        Assert.Equal(0, stopped.Excess);
+
+        var narrow = Assert.Throws<AnalyticsException>(() => _client.CounterStalls(times, times, window: 1));
+        Assert.Equal(("parameter_out_of_range", "window"), (narrow.ErrorCode, narrow.Parameter));
+    }
+
+    [Fact]
+    public void A_ratio_the_data_leave_open_has_no_upper_end()
+    {
+        var e = _client.TwoByTwoEffects([[30, 970], [15, 985]]);
+        Assert.Equal(2.0, e.RelativeRisk.Estimate!.Value, 12);
+        Assert.InRange(e.RelativeRisk.Lower, 1.09, 1.10);
+        var open = _client.TwoByTwoEffects([[30, 970], [0, 1000]]);
+        Assert.Null(open.RelativeRisk.Estimate);
+        Assert.Null(open.RelativeRisk.Upper);
+        Assert.True(open.RelativeRisk.Lower > 7 && open.RiskDifference.Lower > 0);
+
+        var empty = Assert.Throws<AnalyticsException>(() => _client.TwoByTwoEffects([[1, 2], [0, 0]]));
+        Assert.Equal(("degenerate_data", "table", 1), (empty.ErrorCode, empty.Parameter, empty.Index));
+    }
+
+    [Fact]
+    public void Counts_are_charted_against_their_own_expectation()
+    {
+        var chart = _client.PoissonCusum([2, 3, 1, 2, 5, 8, 5, 6], [2, 2.5, 1.5, 2, 2, 3, 2, 2.5], 2);
+        Assert.Equal([6, 7], chart.SignalIndices);
+        Assert.Equal(ShiftSide.Upper, chart.Points[7].SignalSide);
+
+        var impossible = Assert.Throws<AnalyticsException>(() => _client.PoissonCusum([0, 1], [0, 0], 2));
+        Assert.Equal(("parameter_out_of_range", "expected", 1), (impossible.ErrorCode, impossible.Parameter, impossible.Index));
+    }
+
+    [Fact]
     public void Trend_direction_is_typed()
     {
         // Gaps shrinking: events coming more often.

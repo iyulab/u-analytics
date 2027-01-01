@@ -661,6 +661,11 @@ pub(super) fn entry_points() -> Vec<(&'static str, Entry, Value)> {
             json!({ "table": [[3, 1], [1, 3]] }),
         ),
         ep(
+            "uanalytics_two_by_two_effects",
+            uanalytics_two_by_two_effects,
+            json!({ "table": [[3, 1], [1, 3]], "confidence": 0.9 }),
+        ),
+        ep(
             "uanalytics_bonferroni_correction",
             uanalytics_bonferroni_correction,
             json!({ "p_values": [0.01, 0.04] }),
@@ -675,6 +680,13 @@ pub(super) fn entry_points() -> Vec<(&'static str, Entry, Value)> {
             uanalytics_counter_increments,
             json!({ "times": [0.0, 1.0, 2.0], "values": [1.0, 2.0, 0.5],
                     "modulus": 10.0, "max_rate": 100.0,
+                    "discontinuities": [{ "time": 1.5, "start": 0.0, "last": 2.5 }] }),
+        ),
+        ep(
+            "uanalytics_counter_stalls",
+            uanalytics_counter_stalls,
+            json!({ "times": [0.0, 1.0, 2.0], "values": [1.0, 2.0, 0.5],
+                    "modulus": 10.0, "max_rate": 100.0, "window": 3, "cycle": 2,
                     "discontinuities": [{ "time": 1.5, "start": 0.0, "last": 2.5 }] }),
         ),
         ep(
@@ -713,6 +725,11 @@ pub(super) fn entry_points() -> Vec<(&'static str, Entry, Value)> {
             "uanalytics_cusum",
             uanalytics_cusum,
             json!({ "data": series(), "target": 10, "sigma": 0.25 }),
+        ),
+        ep(
+            "uanalytics_poisson_cusum",
+            uanalytics_poisson_cusum,
+            json!({ "counts": [1, 2], "expected": [1.5, 1.5], "ratio": 2 }),
         ),
         ep(
             "uanalytics_ewma",

@@ -9,7 +9,8 @@
 //! assumption. Each pair of neighbouring readings is classified:
 //!
 //! - [`IncrementKind::Normal`] -- the value did not fall; the increase is the
-//!   difference.
+//!   difference. It may be 0 because the reading was not renewed:
+//!   [`counter_stalls`] finds those from what the counter usually does.
 //! - [`IncrementKind::Declared`] -- the caller declared a reset or a
 //!   replacement inside the pair ([`Discontinuity`]); the increase is counted
 //!   from the new start value (plus, when the old register's last value is
@@ -56,7 +57,8 @@ pub struct Discontinuity {
 /// What explains an increment (see the [module docs](self)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IncrementKind {
-    /// The value did not fall.
+    /// The value did not fall. One that did not change either may be a reading
+    /// that was not renewed: see [`counter_stalls`].
     Normal,
     /// A declared reset or replacement lies inside the pair.
     Declared,
@@ -157,6 +159,15 @@ pub enum CounterError {
         /// The last reading's time: a discontinuity must be at or before it.
         last: f64,
     },
+    /// A setting that counts pairs is below the least that works.
+    TooSmall {
+        /// The setting.
+        parameter: &'static str,
+        /// The least it can be.
+        min: usize,
+        /// The value given.
+        got: usize,
+    },
     /// Two discontinuities in one pair of readings: what the counter showed
     /// between them was not read.
     TwoInOnePair {
@@ -209,6 +220,11 @@ impl std::fmt::Display for CounterError {
                 "discontinuities[{index}] is at {got}, outside every pair of readings: \
                  it must be after {first} and at or before {last}"
             ),
+            Self::TooSmall {
+                parameter,
+                min,
+                got,
+            } => write!(f, "{parameter} must be at least {min}, got {got}"),
             Self::TwoInOnePair { index } => write!(
                 f,
                 "discontinuities[{index}] falls in the same pair of readings as the one \
@@ -464,6 +480,9 @@ fn check_times(parameter: &'static str, times: &[f64]) -> Result<(), CounterErro
     }
     Ok(())
 }
+
+mod stalls;
+pub use stalls::{counter_stalls, CounterStall, StallOptions};
 
 #[cfg(test)]
 mod tests {

@@ -2848,6 +2848,49 @@
       }
     },
     {
+      "id": "counter_stalls",
+      "summary": "The stretches in which a cumulative counter stood still though it usually advances, with what is missing by the usual rate and how far the next step went beyond it: alike, a late reading; near 0, a counter that stopped.",
+      "input": {
+        "schema": "schemas/wasm.schema.json#/$defs/counter_stalls.input",
+        "arguments": [
+          "times",
+          "values",
+          "options"
+        ],
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "output": {
+        "schema": "schemas/wasm.schema.json#/$defs/counter_stalls.output",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "contract_test": "src/wasm.rs::engine_card_tests::every_export_is_a_card_operation_with_its_arguments",
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "effects": {
+        "filesystem": "none",
+        "network": "none",
+        "clock": "none",
+        "randomness": "none"
+      },
+      "determinism": {
+        "kind": "deterministic",
+        "test": "src/wasm.rs::engine_card_tests::the_crate_reads_no_clock_and_no_randomness"
+      },
+      "validation": {
+        "status": "none",
+        "limits": [
+          "Covered by constructed examples in unit tests (late readings, stops, rest days, uneven times); how often a listed stretch is truly a late reading has not been measured on real data."
+        ]
+      },
+      "performance": {
+        "status": "none"
+      }
+    },
+    {
       "id": "counter_totals",
       "summary": "A cumulative counter's increments summed over the intervals between edges, with the number of pairs in each and how many of them are unexplained.",
       "input": {
@@ -3362,6 +3405,66 @@
       }
     },
     {
+      "id": "two_by_two_effects",
+      "summary": "Relative risk, odds ratio and risk difference of a 2 x 2 table of whole counts, each with its score interval (Miettinen-Nurminen). Cells of 0 are used as they are; an end the data leave open is null (or 0 for the lower end of a ratio).",
+      "input": {
+        "schema": "schemas/wasm.schema.json#/$defs/two_by_two_effects.input",
+        "arguments": [
+          "table",
+          "confidence"
+        ],
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "output": {
+        "schema": "schemas/wasm.schema.json#/$defs/two_by_two_effects.output",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "contract_test": "src/wasm.rs::engine_card_tests::every_export_is_a_card_operation_with_its_arguments",
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "effects": {
+        "filesystem": "none",
+        "network": "none",
+        "clock": "none",
+        "randomness": "none"
+      },
+      "determinism": {
+        "kind": "deterministic",
+        "test": "src/wasm.rs::engine_card_tests::the_crate_reads_no_clock_and_no_randomness"
+      },
+      "validation": {
+        "status": "partial",
+        "checks": [
+          {
+            "claim": "The interval of the risk difference matches the published one.",
+            "reference_kind": "literature",
+            "reference": "Newcombe (1998), Statistics in Medicine 17, method 10 (Miettinen-Nurminen)",
+            "method": "compares the limits with the printed ones",
+            "tolerance": "the printed digits",
+            "test": "src/two_by_two.rs::tests::differences_match_the_published_table"
+          },
+          {
+            "claim": "The limits of all three measures solve the score equation.",
+            "reference_kind": "literature",
+            "reference": "Miettinen and Nurminen (1985), Statistics in Medicine 4(2)",
+            "method": "compares with the definition evaluated separately in 50-digit arithmetic, the restricted likelihood maximised directly",
+            "tolerance": "see the test",
+            "test": "src/two_by_two.rs::tests::bounds_match_the_reference"
+          }
+        ],
+        "limits": [
+          "Checked against the references above for the tables those tests list; other tables are checked only for finite, ordered limits around the estimate."
+        ]
+      },
+      "performance": {
+        "status": "none"
+      }
+    },
+    {
       "id": "bonferroni_correction",
       "summary": "Bonferroni-adjusted p-values, min(p m, 1), in input order.",
       "input": {
@@ -3786,6 +3889,66 @@
         "limits": [
           "Checked against the reference above for the cases that test lists; other data are not compared.",
           "The test re-derives the reference's formula; it does not compare with values the reference prints."
+        ]
+      },
+      "performance": {
+        "status": "none"
+      }
+    },
+    {
+      "id": "poisson_cusum",
+      "summary": "A CUSUM chart of event counts, each against its own expected count (Poisson): the log-likelihood-ratio sums for a rate a given multiple above and below the expected one, and the points that signal. The average run to a false signal has a lower bound that depends on the decision interval alone.",
+      "input": {
+        "schema": "schemas/wasm.schema.json#/$defs/poisson_cusum.input",
+        "arguments": [
+          "input"
+        ],
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "output": {
+        "schema": "schemas/wasm.schema.json#/$defs/poisson_cusum.output",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "contract_test": "src/wasm.rs::engine_card_tests::every_export_is_a_card_operation_with_its_arguments",
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "effects": {
+        "filesystem": "none",
+        "network": "none",
+        "clock": "none",
+        "randomness": "none"
+      },
+      "determinism": {
+        "kind": "deterministic",
+        "test": "src/wasm.rs::engine_card_tests::the_crate_reads_no_clock_and_no_randomness"
+      },
+      "validation": {
+        "status": "partial",
+        "checks": [
+          {
+            "claim": "The average number of points between false signals is at least e^h on one side and e^h / 2 on both, at every expected count tried.",
+            "reference_kind": "literature",
+            "reference": "Lorden (1971), Annals of Mathematical Statistics 42(6): the bound on the average run length of a CUSUM of likelihood ratios",
+            "method": "simulates 200,000 in-control points at expected counts of 0.02, 0.2, 2 and 20 and at a mixture of them, and counts the signals",
+            "tolerance": "one-sided bound",
+            "test": "src/detection/poisson_cusum.rs::tests::false_signals_are_as_rare_as_the_bound_says_at_every_expected_count"
+          },
+          {
+            "claim": "The sums are the log-likelihood ratios of the Poisson distribution.",
+            "reference_kind": "literature",
+            "reference": "Lucas (1985), Technometrics 27(2)",
+            "method": "recomputes the sums from the densities and compares",
+            "tolerance": "1e-12",
+            "test": "src/detection/poisson_cusum.rs::tests::the_sums_are_log_likelihood_ratios"
+          }
+        ],
+        "limits": [
+          "The bound is for independent Poisson counts with known means; counts that vary more, or means estimated from little data, signal more often.",
+          "Checked by simulation at h = ln 100 and a ratio of 2 only."
         ]
       },
       "performance": {

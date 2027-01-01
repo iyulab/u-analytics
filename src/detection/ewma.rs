@@ -54,6 +54,16 @@ use super::{AfterSignal, Side};
 /// assert!(ewma.signal_points(&data).is_empty());
 /// ```
 ///
+/// # False signals
+///
+/// With `lambda = 0.2` and `L = 3` a chart of both sides signals every 560 points
+/// or so on average when nothing has shifted -- for normal data.
+/// A count `x` with mean `E`, standardized as `(x - E) / sqrt(E)`, is skewed and
+/// signals falsely more often the fewer are expected: every 370 points at
+/// `E = 1`, 500 at `E = 5`. Watching the upper side only, the run length is still
+/// short of the normal one at `E = 100`. For counts use
+/// [`PoissonCusum`](super::PoissonCusum), whose run length does not depend on `E`'s size.
+///
 /// # Reference
 ///
 /// Roberts, S.W. (1959). "Control Chart Tests Based on Geometric Moving Averages",

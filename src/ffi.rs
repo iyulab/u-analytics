@@ -1175,6 +1175,25 @@ wire_export!(
 );
 
 wire_export!(
+    /// The stretches in which a counter that usually advances stood still, and how far the next
+    /// step made up for it: `{times, values, modulus?, max_rate?, discontinuities?, window?,
+    /// cycle?}` → `[{first, pairs, start, end, missing, excess, spread, score}]`.
+    uanalytics_counter_stalls,
+    crate::wire::counter::CounterStallsRequestDto,
+    |r| crate::wire::counter::stalls_dto(
+        &r.times,
+        &r.values,
+        crate::wire::counter::CounterStallOptionsDto {
+            modulus: r.modulus,
+            max_rate: r.max_rate,
+            discontinuities: r.discontinuities,
+            window: r.window,
+            cycle: r.cycle,
+        }
+    )
+);
+
+wire_export!(
     /// A cumulative counter's increments summed over intervals: `{times, values,
     /// edges, modulus?, max_rate?, discontinuities?}` → `[{start, end, increase,
     /// pairs, unexplained}]`.
@@ -1303,6 +1322,15 @@ struct TableReq {
 #[serde(deny_unknown_fields)]
 struct FisherReq {
     table: serde_json::Value,
+}
+
+#[cfg(feature = "ffi")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TwoByTwoReq {
+    table: serde_json::Value,
+    #[serde(default)]
+    confidence: Option<f64>,
 }
 
 #[cfg(feature = "ffi")]
@@ -1700,6 +1728,16 @@ wire_export!(
 );
 
 wire_export!(
+    /// Relative risk, odds ratio and risk difference of a 2×2 table of whole counts, with score
+    /// intervals: `{table, confidence?}` → `{risk1, risk2, relative_risk, odds_ratio,
+    /// risk_difference}`, each measure `{estimate, lower, upper}` (`null` where a ratio divides by
+    /// 0 or the data put no upper bound on it).
+    uanalytics_two_by_two_effects,
+    TwoByTwoReq,
+    |r| crate::wire::hypothesis::two_by_two_effects_dto(&r.table, r.confidence)
+);
+
+wire_export!(
     /// Bonferroni-adjusted p-values, input order: → `{values}`, the WebAssembly binding's result.
     uanalytics_bonferroni_correction,
     PValuesReq,
@@ -1864,6 +1902,14 @@ wire_export!(
     uanalytics_cusum,
     crate::wire::CusumInputDto,
     |r| crate::wire::cusum_dto(r)
+);
+
+wire_export!(
+    /// CUSUM chart of event counts, each against its own expected count (Poisson): `{counts,
+    /// expected, ratio, h?, side?, after_signal?}` → the result of `uanalytics_cusum`.
+    uanalytics_poisson_cusum,
+    crate::wire::PoissonCusumInputDto,
+    |r| crate::wire::poisson_cusum_dto(r)
 );
 
 wire_export!(

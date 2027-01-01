@@ -780,6 +780,112 @@
       },
       "type": "object"
     },
+    "CounterStallDto": {
+      "description": "A stretch in which a counter that usually advances did not, and the step\nafter it.",
+      "properties": {
+        "end": {
+          "format": "double",
+          "type": "number"
+        },
+        "excess": {
+          "description": "How much more than usual it advanced in the next pair; `null`\nwithout a next pair, or when that pair's increase is unknown.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "The position of the first pair without an increase: the pair of\nreadings `first` and `first + 1`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing": {
+          "description": "What the counter usually advances in that time.",
+          "format": "double",
+          "type": "number"
+        },
+        "pairs": {
+          "description": "How many pairs in a row had none.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "score": {
+          "description": "The smaller of `missing` and `excess` in units of `spread`; `null`\nwithout an `excess` or with a `spread` of 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "spread": {
+          "description": "How much an advance over that time usually varies.",
+          "format": "double",
+          "type": "number"
+        },
+        "start": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "first",
+        "pairs",
+        "start",
+        "end",
+        "missing",
+        "spread"
+      ],
+      "type": "object"
+    },
+    "CounterStallOptionsDto": {
+      "additionalProperties": false,
+      "description": "The settings of a search for stalls: those of the increments, and what a\npair without an increase is compared with.",
+      "properties": {
+        "cycle": {
+          "description": "The number of pairs after which the counter's habits repeat, a whole\nnumber >= 2 (7 for daily readings with a weekly rhythm). Omitted: a\npair is compared with its neighbours.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "discontinuities": {
+          "description": "Resets and replacements, in time order.",
+          "items": {
+            "$ref": "#/$defs/DiscontinuityDto"
+          },
+          "type": "array"
+        },
+        "max_rate": {
+          "default": null,
+          "description": "The most the counter can advance per unit of time.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "modulus": {
+          "default": null,
+          "description": "The value at which the register returns to 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "window": {
+          "description": "Comparable pairs taken on each side, a whole number >= 2. Omitted: 7.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "CounterTotalDto": {
       "description": "The increments that end in one interval `[start, end)`.",
       "properties": {
@@ -1018,6 +1124,29 @@
         "s_lower",
         "signal",
         "signal_side"
+      ],
+      "type": "object"
+    },
+    "DifferenceEstimateDto": {
+      "description": "A difference of two proportions and its interval.",
+      "properties": {
+        "estimate": {
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "estimate",
+        "lower",
+        "upper"
       ],
       "type": "object"
     },
@@ -3064,6 +3193,63 @@
       ],
       "type": "object"
     },
+    "PoissonCusumInputDto": {
+      "additionalProperties": false,
+      "properties": {
+        "after_signal": {
+          "default": "continue",
+          "description": "What the chart does after a signal: `\"continue\"` (default -- the\nstatistic carries on, and every point past the limit signals) or\n`\"restart\"` (it starts over, so each signal is one alarm).",
+          "enum": [
+            "continue",
+            "restart"
+          ],
+          "type": "string"
+        },
+        "counts": {
+          "description": "The events seen at each point, whole numbers.",
+          "items": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "expected": {
+          "description": "The events expected at each point, >= 0.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "h": {
+          "default": 5.0,
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "The rise to look for, as a multiple of the expected count (> 1); on the\nlower side, the fall to the expected count divided by it.",
+          "format": "double",
+          "type": "number"
+        },
+        "side": {
+          "default": "both",
+          "description": "Which shifts signal: `\"both\"` (default), `\"upper\"` (more events than\nexpected) or `\"lower\"`.",
+          "enum": [
+            "both",
+            "upper",
+            "lower"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "counts",
+        "expected",
+        "ratio"
+      ],
+      "type": "object"
+    },
     "PowerLawFitDto": {
       "description": "A power-law process (Crow-AMSAA) fit.",
       "properties": {
@@ -3209,6 +3395,34 @@
       "required": [
         "observed",
         "predicted"
+      ],
+      "type": "object"
+    },
+    "RatioEstimateDto": {
+      "description": "A ratio and its interval. `estimate` is `null` when it divides by 0,\n`upper` when the data put no upper bound on the ratio.",
+      "properties": {
+        "estimate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "0 when the data put no lower bound on the ratio.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lower"
       ],
       "type": "object"
     },
@@ -4418,6 +4632,41 @@
       ],
       "type": "object"
     },
+    "TwoByTwoEffectsDto": {
+      "description": "How much the proportion of the first column differs between the rows.",
+      "properties": {
+        "odds_ratio": {
+          "$ref": "#/$defs/RatioEstimateDto",
+          "description": "`(a d) / (b c)`."
+        },
+        "relative_risk": {
+          "$ref": "#/$defs/RatioEstimateDto",
+          "description": "`risk1 / risk2`."
+        },
+        "risk1": {
+          "description": "The first row's proportion, `a / (a + b)`.",
+          "format": "double",
+          "type": "number"
+        },
+        "risk2": {
+          "description": "The second row's proportion, `c / (c + d)`.",
+          "format": "double",
+          "type": "number"
+        },
+        "risk_difference": {
+          "$ref": "#/$defs/DifferenceEstimateDto",
+          "description": "`risk1 - risk2`."
+        }
+      },
+      "required": [
+        "risk1",
+        "risk2",
+        "relative_risk",
+        "odds_ratio",
+        "risk_difference"
+      ],
+      "type": "object"
+    },
     "Type1GageDto": {
       "description": "The result of a Type 1 gage study: the bias and spread of the readings\nand the capability indices of both against the tolerance.",
       "properties": {
@@ -5280,6 +5529,47 @@
     "counter_increments.output": {
       "items": {
         "$ref": "#/$defs/CounterIncrementDto"
+      },
+      "type": "array"
+    },
+    "counter_stalls.input": {
+      "additionalProperties": false,
+      "description": "The arguments of counter_stalls(times, values, options), by name; the WebAssembly function takes them in that order.",
+      "properties": {
+        "options": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CounterStallOptionsDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "times": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "values": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "times",
+        "values"
+      ],
+      "type": "object"
+    },
+    "counter_stalls.output": {
+      "items": {
+        "$ref": "#/$defs/CounterStallDto"
       },
       "type": "array"
     },
@@ -6357,6 +6647,22 @@
     "percentile_capability.output": {
       "$ref": "#/$defs/PercentileCapabilityDto"
     },
+    "poisson_cusum.input": {
+      "additionalProperties": false,
+      "description": "The arguments of poisson_cusum(input), by name; the WebAssembly function takes them in that order.",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/PoissonCusumInputDto"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "type": "object"
+    },
+    "poisson_cusum.output": {
+      "$ref": "#/$defs/CusumDto"
+    },
     "power_law_process_fit.input": {
       "additionalProperties": false,
       "description": "The arguments of power_law_process_fit(times, observation), by name; the WebAssembly function takes them in that order.",
@@ -7175,6 +7481,40 @@
     },
     "tost_two_sample.output": {
       "$ref": "#/$defs/EquivalenceDto"
+    },
+    "two_by_two_effects.input": {
+      "additionalProperties": false,
+      "description": "The arguments of two_by_two_effects(table, confidence), by name; the WebAssembly function takes them in that order.",
+      "properties": {
+        "confidence": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "table": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "table"
+      ],
+      "type": "object"
+    },
+    "two_by_two_effects.output": {
+      "$ref": "#/$defs/TwoByTwoEffectsDto"
     },
     "two_sample_t_test.input": {
       "additionalProperties": false,

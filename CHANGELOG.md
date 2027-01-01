@@ -17,11 +17,22 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
   is on, and its threshold may be 0.
   - Rust: `first_passage` of `SesResult`, `HoltResult` and `HoltWintersResult` takes a `PassageOf` after the horizon, and `FirstPassage` has `of`.
   - .NET: `Crossing` and `FirstPassage` start with a `PassageOf`.
+- **Breaking** (Rust): `CounterError` has the variant `TooSmall`, for a setting of `counter_stalls` below its least value.
 - `mann_kendall_test` takes O(n log n) time and O(n) memory in place of O(n² log n) and O(n²): it no longer lists every pair of points.
   The statistic is the same integer; Sen's slope is the same to rounding.
 
 ### Added
 
+- `poisson_cusum` (`detection::PoissonCusum`, C ABI `uanalytics_poisson_cusum`, .NET `PoissonCusum`): a CUSUM chart of event counts, each
+  against its own expected count. The average number of points to a false signal is at least `e^h` on one side and `e^h / 2` on both, whatever
+  the expected counts are.
+- `two_by_two_effects` (`two_by_two::two_by_two_effects`, C ABI `uanalytics_two_by_two_effects`, .NET `TwoByTwoEffects`): relative risk, odds
+  ratio and risk difference of a 2×2 table with Miettinen-Nurminen score intervals. Cells of 0 are used as they are, and an interval the data
+  leave open has no upper end.
+- `counter_stalls` (`counter::counter_stalls`, C ABI `uanalytics_counter_stalls`, .NET `CounterStalls`): the stretches in which a cumulative
+  counter stood still though it usually advances, with what is missing and how far the next step made up for it, so that a late reading is told
+  from a counter that stopped.
+- The documentation of `cusum` and `ewma` says that their run lengths are for normal data, and what they are for counts.
 - `exponential_smoothing` takes `method: "ets"`: it chooses among no trend, a trend and a damped trend, without a season and, given a `period`,
   with one, by the small-sample Akaike criterion, and estimates the initial states together with the constants. The result has the `form` chosen
   and the damping `phi`; both are `null` for the other methods. `trend` holds the trend to one of the three.

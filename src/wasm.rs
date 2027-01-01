@@ -1891,9 +1891,9 @@ fn read_observation(value: JsValue) -> Result<ObservationDto, JsValue> {
 }
 
 /// The optional settings argument of the counter functions.
-fn read_counter_options(
+fn read_counter_options<T: serde::de::DeserializeOwned + Default>(
     options: Option<JsValue>,
-) -> Result<crate::wire::counter::CounterOptionsDto, JsValue> {
+) -> Result<T, JsValue> {
     match options {
         Some(o) if !o.is_undefined() && !o.is_null() => from_js(o, Arg::Request("options")),
         _ => Ok(Default::default()),
@@ -1940,6 +1940,32 @@ pub fn counter_totals(
     let edges = read_numbers(&edges, "edges").map_err(js_err)?;
     let options = read_counter_options(options)?;
     to_js(&crate::wire::counter::totals_dto(&times, &values, &edges, &options).map_err(js_err)?)
+}
+
+/// The stretches in which a cumulative counter stood still though it usually
+/// advances, and whether the next step made up for it:
+/// `[{ first, pairs, start, end, missing, excess, spread, score }]` in time order.
+///
+/// `missing` is what the counter usually advances in that time, `excess` how much
+/// more than usual it advanced in the pair after. Alike, the counter ran on and
+/// its readings were late; an `excess` near 0 means it had stopped. `score` is the
+/// smaller of the two in units of the usual variation. A stretch that reaches the
+/// last reading has `excess` and `score` `null`.
+///
+/// `options`: those of `counter_increments`, and `window` (comparable pairs on
+/// each side, default 7) and `cycle` (pairs after which the counter's habits
+/// repeat, such as 7 for daily readings with a weekly rhythm).
+#[wasm_bindgen(unchecked_return_type = "CounterStallDto[]")]
+pub fn counter_stalls(
+    #[wasm_bindgen(unchecked_param_type = "number[] | Float64Array")] times: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number[] | Float64Array")] values: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "CounterStallOptionsDto | null")]
+    options: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let times = read_numbers(&times, "times").map_err(js_err)?;
+    let values = read_numbers(&values, "values").map_err(js_err)?;
+    let options = read_counter_options(options)?;
+    to_js(&crate::wire::counter::stalls_dto(&times, &values, options).map_err(js_err)?)
 }
 
 /// Laplace trend test of event times against a constant rate.
@@ -2036,6 +2062,24 @@ pub fn fisher_exact_test(
 ) -> Result<JsValue, JsValue> {
     let table: serde_json::Value = from_js(table, Arg::Part("table"))?;
     to_js(&fisher_exact_dto(&table).map_err(js_err)?)
+}
+
+/// How much the proportion of the first column differs between the rows of a
+/// 2 x 2 `table` of whole counts `[[a, b], [c, d]]`: the relative risk, the odds
+/// ratio and the risk difference, each with its interval at `confidence` (in
+/// (0, 1), default 0.95).
+///
+/// The intervals are Miettinen and Nurminen's score intervals. Cells of 0 are
+/// used as they are: a ratio that divides by 0 has `estimate` `null`, and an
+/// interval the data leave open has `lower` 0 or `upper` `null`. A row may not be
+/// empty.
+#[wasm_bindgen(unchecked_return_type = "TwoByTwoEffectsDto")]
+pub fn two_by_two_effects(
+    #[wasm_bindgen(unchecked_param_type = "[[number, number], [number, number]]")] table: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "number | null")] confidence: Option<f64>,
+) -> Result<JsValue, JsValue> {
+    let table: serde_json::Value = from_js(table, Arg::Part("table"))?;
+    to_js(&crate::wire::hypothesis::two_by_two_effects_dto(&table, confidence).map_err(js_err)?)
 }
 
 /// Bonferroni-adjusted p-values, `min(p * m, 1)`, in input order.
@@ -2219,6 +2263,8 @@ pub fn percentile_capability(
 /// - `k` (optional): reference value / allowance, default `0.5` (optimal for a
 ///   1-sigma shift). Must be non-negative.
 /// - `h` (optional): decision interval, default `5.0` (ARL_0 ~ 465). Must be positive.
+///   That figure is for normal data. Counts standardized by `(x - E) / sqrt(E)`
+///   signal falsely more often the fewer are expected -- use `poisson_cusum`.
 /// - `side` (optional): which shifts signal, `"both"` (default), `"upper"` or
 ///   `"lower"`.
 /// - `after_signal` (optional): `"continue"` (default) carries the statistic on,
@@ -2244,6 +2290,33 @@ pub fn cusum(
 ) -> Result<JsValue, JsValue> {
     let input: CusumInputDto = from_js(input, Arg::Request("input"))?;
     to_js(&cusum_dto(input).map_err(js_err)?)
+}
+
+/// CUSUM chart of event counts, each against its own expected count (Poisson).
+///
+/// # Input JSON
+///
+/// ```json
+/// { "counts": [2, 3, 1, 8], "expected": [2.0, 2.5, 1.5, 3.0], "ratio": 2 }
+/// ```
+///
+/// - `counts` (required): events seen at each point, whole numbers. Must be non-empty.
+/// - `expected` (required): events expected at each point, one per count. 0 only
+///   where the count is 0.
+/// - `ratio` (required): the rise to look for, as a multiple of the expected count;
+///   above 1. The lower side looks for the expected count divided by it.
+/// - `h` (optional): decision interval on the log-likelihood scale, default `5.0`.
+///   The average number of points to a false signal is at least `e^h` on one side
+///   and `e^h / 2` on both, whatever the expected counts are.
+/// - `side`, `after_signal` (optional): as for `cusum`.
+///
+/// The result is that of `cusum`.
+#[wasm_bindgen(unchecked_return_type = "CusumDto")]
+pub fn poisson_cusum(
+    #[wasm_bindgen(unchecked_param_type = "PoissonCusumInputDto")] input: JsValue,
+) -> Result<JsValue, JsValue> {
+    let input: crate::wire::PoissonCusumInputDto = from_js(input, Arg::Request("input"))?;
+    to_js(&crate::wire::poisson_cusum_dto(input).map_err(js_err)?)
 }
 
 /// EWMA chart (Roberts, 1959) -- exponentially weighted moving average of the mean.
@@ -5072,6 +5145,15 @@ mod engine_card_tests {
             ],
             s.of::<Vec<counter::CounterTotalDto>>(),
         );
+        s.op(
+            "counter_stalls",
+            vec![
+                arg("times", numbers()),
+                arg("values", numbers()),
+                optional("options", s.of::<Option<counter::CounterStallOptionsDto>>()),
+            ],
+            s.of::<Vec<counter::CounterStallDto>>(),
+        );
         let observation = || arg("observation", s.of::<point_process::ObservationDto>());
         for id in ["laplace_trend_test", "mil_hdbk_189_test"] {
             s.op(
@@ -5102,6 +5184,14 @@ mod engine_card_tests {
             "fisher_exact_test",
             vec![arg("table", s.of::<[[f64; 2]; 2]>())],
             test(),
+        );
+        s.op(
+            "two_by_two_effects",
+            vec![
+                arg("table", s.of::<[[f64; 2]; 2]>()),
+                optional("confidence", s.of::<Option<f64>>()),
+            ],
+            s.of::<hypothesis::TwoByTwoEffectsDto>(),
         );
         for id in ["bonferroni_correction", "benjamini_hochberg"] {
             s.op(id, vec![arg("p_values", numbers())], numbers());
@@ -5134,6 +5224,11 @@ mod engine_card_tests {
         s.op(
             "cusum",
             vec![arg("input", s.of::<CusumInputDto>())],
+            s.of::<CusumDto>(),
+        );
+        s.op(
+            "poisson_cusum",
+            vec![arg("input", s.of::<crate::wire::PoissonCusumInputDto>())],
             s.of::<CusumDto>(),
         );
         s.op(

@@ -529,6 +529,36 @@ public sealed record CounterIncrement(double Start, double End, double? Increase
 public sealed record CounterTotal(double Start, double End, double Increase, int Pairs, int Unexplained);
 
 /// <summary>
+/// A stretch in which a counter that usually advances did not, and the step after it.
+/// <c>First</c> is the position of the first pair without an increase, <c>Pairs</c> how many in a
+/// row had none, <c>Start</c> and <c>End</c> the times it stood still between. <c>Missing</c> is what
+/// the counter usually advances in that time, <c>Excess</c> how much more than usual it advanced in
+/// the next pair (<c>null</c> without one, or when its increase is unknown), <c>Spread</c> how much
+/// an advance over that time usually varies, and <c>Score</c> the smaller of <c>Missing</c> and
+/// <c>Excess</c> in units of <c>Spread</c> (<c>null</c> without an <c>Excess</c> or with a
+/// <c>Spread</c> of 0).
+/// </summary>
+public sealed record CounterStall(int First, int Pairs, double Start, double End,
+    double Missing, double? Excess, double Spread, double? Score);
+
+/// <summary>
+/// A ratio and its interval. <c>Estimate</c> is <c>null</c> when it divides by 0; <c>Lower</c> is 0
+/// and <c>Upper</c> is <c>null</c> where the data put no bound on that side.
+/// </summary>
+public sealed record RatioEstimate(double? Estimate, double Lower, double? Upper);
+
+/// <summary>A difference of two proportions and its interval.</summary>
+public sealed record DifferenceEstimate(double Estimate, double Lower, double Upper);
+
+/// <summary>
+/// How much the proportion of the first column of <c>[[a, b], [c, d]]</c> differs between the rows:
+/// <c>Risk1</c> is <c>a / (a + b)</c>, <c>Risk2</c> <c>c / (c + d)</c>, <c>RelativeRisk</c> their
+/// ratio, <c>OddsRatio</c> <c>(a d) / (b c)</c> and <c>RiskDifference</c> <c>Risk1 - Risk2</c>.
+/// </summary>
+public sealed record TwoByTwoEffectsResult(double Risk1, double Risk2, RatioEstimate RelativeRisk,
+    RatioEstimate OddsRatio, DifferenceEstimate RiskDifference);
+
+/// <summary>
 /// A reset or replacement of a counter, declared by the caller: when it happened, the
 /// register's value right after it (<c>Start</c>), and the old register's last value when it
 /// was read (<c>Last</c>) — without it, what the counter advanced before the change is not

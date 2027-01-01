@@ -47,6 +47,16 @@ use super::{AfterSignal, Side};
 /// assert!(cusum.signal_points(&data).is_empty());
 /// ```
 ///
+/// # False signals
+///
+/// With `k = 0.5` and `h = 5` a chart of both sides signals every 465 points on
+/// average when nothing has shifted -- for normal data.
+/// A count `x` with mean `E`, standardized as `(x - E) / sqrt(E)`, is skewed and
+/// signals falsely more often the fewer are expected: every 410 points at
+/// `E = 1`, 440 at `E = 5`. Watching the upper side only, the run length is still
+/// short of the normal one at `E = 100`. For counts use
+/// [`PoissonCusum`](super::PoissonCusum), whose run length does not depend on `E`'s size.
+///
 /// # Reference
 ///
 /// Page, E.S. (1954). "Continuous inspection schemes", *Biometrika* 41(1-2).

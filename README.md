@@ -310,12 +310,46 @@ A pair belongs to the interval its later reading falls in (its increase is not
 split across a boundary it straddles); each interval says how many of its pairs
 were left unexplained.
 
+A value that does not change is `Normal`, but it may also be a reading that was
+not renewed. `counter_stalls` lists the stretches in which a counter stood still
+though it usually advances, with what is `missing` and how far the next step went
+beyond the usual (`excess`): alike, the counter ran on and the reading was late;
+an `excess` near 0, and it had stopped. With `cycle` a day on which the counter
+always rests is no stall.
+
+```rust
+use u_analytics::counter::{counter_increments, counter_stalls, CounterOptions, StallOptions};
+
+let times: Vec<f64> = (0..10).map(f64::from).collect();
+let values = [0.0, 10.0, 19.0, 30.0, 40.0, 40.0, 61.0, 70.0, 81.0, 91.0];
+let steps = counter_increments(&times, &values, &CounterOptions::default()).unwrap();
+let stalls = counter_stalls(&steps, &StallOptions::default()).unwrap();
+assert_eq!((stalls[0].missing, stalls[0].excess), (10.0, Some(11.0))); // late, not stopped
+```
+
+### Size of a difference in a 2×2 table
+
+With many counts a tiny difference has a tiny p-value. `two_by_two_effects` gives
+the size: relative risk, odds ratio and risk difference, each with its score
+interval (Miettinen and Nurminen 1985). Cells of 0 are used as they are, and an
+interval the data leave open says so.
+
+```rust
+use u_analytics::two_by_two::two_by_two_effects;
+
+// 30 of 1000 parts of line A failed, none of 1000 of line B.
+let e = two_by_two_effects(30, 970, 0, 1000, 0.95).unwrap();
+assert_eq!(e.relative_risk.upper, None);
+assert!(e.relative_risk.lower > 7.0);
+```
+
 ### Change-Point Detection
 
 Algorithms for detecting process mean shifts:
 
 - **CUSUM**: Cumulative Sum chart (Page, 1954)
 - **EWMA**: Exponentially Weighted Moving Average (Roberts, 1959)
+- **Poisson CUSUM**: event counts, each against its own expected count (Lucas, 1985)
 
 ```rust
 use u_analytics::detection::Cusum;
@@ -1014,6 +1048,17 @@ ewma(input: {
 }
 ```
 
+```ts
+poisson_cusum(input: {
+  counts: number[],        // events seen at each point, whole numbers; non-empty
+  expected: number[],      // events expected at each point; 0 only where the count is 0
+  ratio: number,           // the rise to look for, as a multiple of the expected count; > 1
+  h?: number,              // decision interval on the log-likelihood scale, default 5.0
+  side?: "both" | "upper" | "lower",
+  after_signal?: "continue" | "restart",
+}): /* the result of cusum */
+```
+
 ```js
 // A 2-sigma shift that begins at observation 10
 const data = [...Array(10).fill(10), ...Array(10).fill(12)];
@@ -1051,6 +1096,36 @@ The defaults are the values their sources recommend: `k = 0.5` is optimal for a
 1-sigma shift and `h = 5` gives ARL_0 ≈ 465 (Page 1954); `lambda = 0.2` with
 `L = 3` is sensitive across 0.5–2.0 sigma shifts (Roberts 1959). Both reject an
 empty `data` and any parameter outside its domain, naming the offending one.
+
+**These run lengths are for normal data.** A count `x` standardized as
+`(x - E) / sqrt(E)` is skewed, and signals falsely more often the fewer events are
+expected. Average points to a false signal with the defaults, simulated (each
+within about 5 %):
+
+| expected count `E` | `cusum`, both | `cusum`, upper | `ewma`, both | `ewma`, upper |
+|---|---|---|---|---|
+| 0.05 | 120 | 120 | 110 | 110 |
+| 1 | 410 | 420 | 370 | 370 |
+| 5 | 440 | 540 | 500 | 590 |
+| 20 | 460 | 700 | 540 | 790 |
+| 100 | 490 | 850 | 550 | 930 |
+| normal data | 470 | 930 | 570 | 1150 |
+
+Two-sided charts come close from about 5 expected events a point on; a one-sided
+one is still short at 100. `poisson_cusum` has no such condition: at least `e^h`
+points on average to a false signal on one side (148 with `h = 5`) and `e^h / 2` on
+both, for any expected counts, equal or not. For at least `a` points take
+`h = ln(a)`, or `ln(2a)` on both sides.
+
+```js
+const { poisson_cusum } = require("@iyulab/u-analytics");
+
+// Events per month against what the exposure of that month leads one to expect
+const months = { counts: [2, 3, 1, 2, 5, 8, 5, 6], expected: [2, 2.5, 1.5, 2, 2, 3, 2, 2.5] };
+const watch = poisson_cusum({ ...months, ratio: 2, side: "upper" });
+console.log(watch.signal_indices);   // [ 6, 7 ]
+if (watch.signal_indices.join() !== "6,7") throw new Error("unexpected");
+```
 
 ### Non-normal capability, and sigma level ↔ PPM
 
@@ -1344,6 +1419,11 @@ kruskal_wallis_test(groups) | levene_test(groups) | bartlett_test(groups): TestR
 chi_squared_goodness_of_fit(observed, expected): TestResult  // observed >= 0, expected > 0
 chi_squared_independence(table: number[][]): TestResult      // >= 2 x 2, counts >= 0
 fisher_exact_test(table: [[a, b], [c, d]]): TestResult       // whole counts
+two_by_two_effects(table: [[a, b], [c, d]], confidence?):    // whole counts, no empty row; default 0.95
+  { risk1, risk2,                                            // a / (a + b), c / (c + d)
+    relative_risk: { estimate, lower, upper },               // estimate null when it divides by 0,
+    odds_ratio: { estimate, lower, upper },                  // upper null when the data put no bound
+    risk_difference: { estimate, lower, upper } }
 bonferroni_correction(p_values): Float64Array                // min(p * m, 1), input order
 benjamini_hochberg(p_values): Float64Array                   // FDR (1995), input order; p in [0, 1]
 ```
@@ -1431,6 +1511,9 @@ counter_increments(times, values, options?): CounterIncrementDto[]
   //    kind: "normal" | "declared" | "wrap" | "unexplained" }]
 counter_totals(times, values, edges, options?): CounterTotalDto[]
   // [{ start, end, increase, pairs, unexplained }] over [edges[j], edges[j+1])
+counter_stalls(times, values, options?): CounterStallDto[]  // options also { window?, cycle? }
+  // [{ first, pairs, start, end, missing, excess, spread, score }]
+  // excess and score are null when the stretch reaches the last reading
 ```
 
 A declared discontinuity is a reset or replacement between two readings: `start`
@@ -1704,6 +1787,7 @@ function's arguments as one JSON object, the response is the same JSON.
 | `uanalytics_detect_changepoints` | `detect_changepoints(input)` | `input` as is |
 | `uanalytics_detect_changepoints_multi` | `detect_changepoints_multi(input)` | `input` as is |
 | `uanalytics_cusum` | `cusum(input)` | `input` as is |
+| `uanalytics_poisson_cusum` | `poisson_cusum(input)` | `input` as is |
 | `uanalytics_ewma` | `ewma(input)` | `input` as is |
 | `uanalytics_anderson_darling_test` | `anderson_darling_test(data)` | `{ data: [...] }` |
 | `uanalytics_adf_test` | `adf_test(input)` | `input` as is |
@@ -1735,8 +1819,8 @@ The event-time trend functions take `{ "times": [...], "observation": { "truncat
 
 The counter functions take the readings and the options flat in one object —
 `{ "times": [...], "values": [...], "modulus"?, "max_rate"?, "discontinuities"? }`,
-plus `"edges"` for the totals — and return the WASM arrays:
-`uanalytics_counter_increments`, `uanalytics_counter_totals`.
+plus `"edges"` for the totals and `"window"?`, `"cycle"?` for the stalls — and return the WASM
+arrays: `uanalytics_counter_increments`, `uanalytics_counter_totals`, `uanalytics_counter_stalls`.
 
 The reliability and non-normal capability functions take the WASM argument as the
 request (`uanalytics_boxcox_capability`, `uanalytics_weibull_reliability`), wrap a
@@ -1758,7 +1842,7 @@ results — `uanalytics_one_sample_t_test` `{data, mu0}`, `uanalytics_two_sample
 `uanalytics_one_way_anova` / `uanalytics_kruskal_wallis_test` / `uanalytics_levene_test` /
 `uanalytics_bartlett_test` `{groups}`, `uanalytics_chi_squared_goodness_of_fit`
 `{observed, expected}`, `uanalytics_chi_squared_independence` / `uanalytics_fisher_exact_test`
-`{table}`, and `uanalytics_bonferroni_correction` / `uanalytics_benjamini_hochberg`
+`{table}`, `uanalytics_two_by_two_effects` `{table, confidence?}`, and `uanalytics_bonferroni_correction` / `uanalytics_benjamini_hochberg`
 `{p_values}` → `{values}`.
 
 The .NET client (`bindings/csharp/UAnalytics`, package `UAnalytics`) wraps each
@@ -1777,7 +1861,7 @@ in the CHANGELOG entry that changes it.
 ## Test Status
 
 ```text
-756 lib tests (828 with `ffi`, 859 with `wasm`) + 127 doc-tests
+859 lib tests (954 with `ffi`, 982 with `wasm`) + 148 doc-tests
 0 clippy warnings
 ```
 
@@ -1793,6 +1877,8 @@ in the CHANGELOG entry that changes it.
 - Kaplan, E.L. & Meier, P. (1958). Nonparametric estimation from incomplete observations. *JASA*, 53(282), 457–481.
 - Page, E.S. (1954). "Continuous Inspection Schemes", *Biometrika*
 - Roberts, S.W. (1959). "Control Chart Tests Based on Geometric Moving Averages"
+- Lucas, J.M. (1985). "Counted Data CUSUM's", *Technometrics* 27(2), 129–144
+- Miettinen, O. & Nurminen, M. (1985). "Comparative analysis of two rates", *Statistics in Medicine* 4(2), 213–226
 - Laney, D.B. (2002). "Improved Control Charts for Attributes", *Quality Engineering* 14(4), 531–537
 - Stephens, M.A. (1974). "EDF Statistics for Goodness of Fit", *JASA* 69(347), 730–737
 - Box, G.E.P. & Cox, D.R. (1964). "An Analysis of Transformations", *JRSS-B* 26(2), 211–252

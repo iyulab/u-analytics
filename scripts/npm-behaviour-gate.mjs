@@ -381,4 +381,26 @@ const givenAlpha = refusal(() => m.exponential_smoothing({ data: wave, method: '
 ok(givenAlpha && givenAlpha.code === 'invalid_option' && givenAlpha.parameter === 'alpha',
   `ets with alpha: ${givenAlpha ? givenAlpha.code : 'no error'}`)
 
+// Counts against their own expectation, the size of a 2x2 difference, and a counter that stood still:
+// open ends and missing steps are null, and a refusal names the position.
+const pc = m.poisson_cusum({ counts: [2, 9, 9], expected: [2, 2, 2], ratio: 2 })
+ok(pc.h === 5 && pc.signal_indices.join() === '2' && pc.points[2].signal_side === 'upper' && pc.points[0].signal_side === null,
+  `poisson_cusum ${JSON.stringify(pc)}`)
+const noExposure = refusal(() => m.poisson_cusum({ counts: [0, 1], expected: [0, 0], ratio: 2 }))
+ok(noExposure && noExposure.code === 'parameter_out_of_range' && noExposure.parameter === 'expected' && noExposure.index === 1,
+  `an event where none is possible: ${noExposure ? noExposure.code + ' ' + noExposure.parameter : 'no error'}`)
+const open2 = m.two_by_two_effects([[30, 970], [0, 1000]])
+ok(open2.relative_risk.estimate === null && open2.relative_risk.upper === null && open2.relative_risk.lower > 7
+  && open2.risk_difference.lower > 0, `two_by_two_effects ${JSON.stringify(open2)}`)
+const emptyRow = refusal(() => m.two_by_two_effects([[1, 2], [0, 0]]))
+ok(emptyRow && emptyRow.code === 'degenerate_data' && emptyRow.parameter === 'table' && emptyRow.index === 1,
+  `an empty row: ${emptyRow ? emptyRow.code : 'no error'}`)
+const tenDays = Array.from({ length: 10 }, (_, i) => i)
+const still = m.counter_stalls(tenDays, [0, 10, 19, 30, 40, 40, 61, 70, 81, 81])
+ok(still.length === 2 && still[0].missing === 10 && still[0].excess === 11 && still[0].score > 0
+  && still[1].excess === null && still[1].score === null, `counter_stalls ${JSON.stringify(still)}`)
+const narrow = refusal(() => m.counter_stalls(tenDays, tenDays, { window: 1 }))
+ok(narrow && narrow.code === 'parameter_out_of_range' && narrow.parameter === 'window' && narrow.min === 2,
+  `a window of one: ${narrow ? narrow.code : 'no error'}`)
+
 console.log(`binding behaviour gate: ok (${checks} checks)`)

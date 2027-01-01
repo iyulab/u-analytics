@@ -22,6 +22,8 @@
 //! - [`accuracy`] — Error measures of predictions (MAE, RMSE, CV(RMSE), NMBE)
 //! - [`distribution`] — Distribution analysis (ECDF, histogram bins, QQ-plot, KS test)
 //! - [`testing`] — Hypothesis testing (t-tests, ANOVA, chi-squared, normality)
+//! - [`two_by_two`] — How much two proportions differ: relative risk, odds ratio, risk difference and their intervals
+//! - [`counter`] — Increments of a cumulative counter; readings at which it stood still and caught up
 //! - [`error`] — Refusals shared by more than one module ([`error::TimeSeriesError`])
 //! - [`msa`] — Measurement System Analysis (Gage R&R, ANOVA method; Type 1 gage study, `Cg` and `Cgk`)
 //!
@@ -58,6 +60,7 @@ pub mod spc;
 pub mod survival;
 pub mod testing;
 pub mod tolerance;
+pub mod two_by_two;
 pub mod weibull;
 
 /// The JSON wire contract shared by the `ffi` and `wasm` transports.
