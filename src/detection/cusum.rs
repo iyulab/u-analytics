@@ -55,7 +55,8 @@ use super::{AfterSignal, Side};
 /// signals falsely more often the fewer are expected: every 410 points at
 /// `E = 1`, 440 at `E = 5`. Watching the upper side only, the run length is still
 /// short of the normal one at `E = 100`. For counts use
-/// [`PoissonCusum`](super::PoissonCusum), whose run length does not depend on `E`'s size.
+/// [`PoissonCusum`](super::PoissonCusum), whose run length stays above a bound
+/// that does not depend on `E`.
 ///
 /// # Reference
 ///
