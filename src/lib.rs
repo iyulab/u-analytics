@@ -67,6 +67,9 @@ pub mod weibull;
 #[cfg(any(feature = "ffi", feature = "wasm"))]
 mod wire;
 
+#[cfg(any(feature = "ffi", feature = "wasm"))]
+mod objects_only;
+
 #[cfg(all(test, any(feature = "wasm", feature = "ffi")))]
 mod finite_out;
 

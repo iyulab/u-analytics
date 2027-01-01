@@ -104,7 +104,7 @@ fn parse_request<T: serde::de::DeserializeOwned>(
         write_error(result_ptr, ERR_PARSE, error)
     };
     let mut de = serde_json::Deserializer::from_str(json);
-    match serde_path_to_error::deserialize(&mut de) {
+    match serde_path_to_error::deserialize(crate::objects_only::ObjectsOnly(&mut de)) {
         Ok(value) => match de.end() {
             Ok(()) => Ok(value),
             Err(e) => Err(refuse(format!("Invalid JSON: {e}"), None)),
@@ -2622,6 +2622,14 @@ mod tests {
             ),
             "{b}"
         );
+        // The fields in order are not the request.
+        let (code, b) = call(uanalytics_cusum, "[[1, 2, 3], 1, 1]");
+        assert_eq!(
+            (code, b["code"].as_str()),
+            (ERR_PARSE, Some("malformed_input")),
+            "{b}"
+        );
+
         let (code, b) = call(uanalytics_cusum, r#"{"data": [], "target": 1, "sigma": 1}"#);
         assert_eq!(
             (code, b["code"].as_str(), b["parameter"].as_str()),

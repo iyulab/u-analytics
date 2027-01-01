@@ -43,6 +43,8 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ### Fixed
 
+- WebAssembly and C ABI: an array where an object belongs (`cusum([data, 10, 1])`) was read as the object's fields in order; it is refused
+  (`malformed_input`, at its position).
 - The control charts of the WebAssembly, C and .NET packages, and the short-run charts, computed the whole chart again for every point, and
   the time grew with the cube of the length when many points broke a rule.
 

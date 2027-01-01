@@ -1861,7 +1861,7 @@ in the CHANGELOG entry that changes it.
 ## Test Status
 
 ```text
-859 lib tests (954 with `ffi`, 982 with `wasm`) + 148 doc-tests
+859 lib tests (956 with `ffi`, 984 with `wasm`) + 148 doc-tests
 0 clippy warnings
 ```
 

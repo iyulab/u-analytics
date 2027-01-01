@@ -76,6 +76,10 @@ ok(threw, 'a JSON string must be rejected, not parsed')
 const refusal = (f) => { try { f() } catch (e) { return e } return null }
 let e = refusal(() => m.c_chart([1, 2, 2.5]))
 ok(e instanceof Error, 'a refusal must be an Error')
+// An array is not read as a request whose fields come in order.
+e = refusal(() => m.cusum([[1, 2, 3], 1, 1]))
+ok(e instanceof Error && e.code === 'malformed_input', `an array as a request: ${e && e.code}`)
+e = refusal(() => m.c_chart([1, 2, 2.5]))
 ok(e.code === 'count_not_whole' && e.index === 2, `code=${e.code} index=${e.index}`)
 ok(typeof e.message === 'string' && e.message.includes('defects[2]'), `message=${e.message}`)
 // On a [defectives, sample_size] pair the code says which member failed:
