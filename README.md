@@ -1753,7 +1753,7 @@ with `uanalytics_free_string`.
 
 **The FFI and the WASM binding share one contract.** Every entry point that
 both transports carry parses the same request type and serialises the same
-response type (`src/wire.rs`), and a test pins that the FFI body is the
+response type (`src/wire/`), and a test pins that the FFI body is the
 `serde_json` rendering of the value the WASM binding emits. So the schemas in
 the JavaScript section above *are* the FFI schemas: the request is the WASM
 function's arguments as one JSON object, the response is the same JSON.
