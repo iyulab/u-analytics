@@ -43,6 +43,7 @@ namespace UAnalytics;
 [JsonSerializable(typeof(WeibullMleResult))]
 [JsonSerializable(typeof(WeibullMrrResult))]
 [JsonSerializable(typeof(KaplanMeierResult))]
+[JsonSerializable(typeof(CumulativeIncidenceResult))]
 [JsonSerializable(typeof(WeibullReliabilityResult))]
 [JsonSerializable(typeof(TrendTestResult))]
 [JsonSerializable(typeof(PowerLawFitResult))]

@@ -121,6 +121,8 @@ public class ContractTests
         ["WeibullMle(likelihood ratio)"] = c => Out(c.WeibullMle(Positive, [95.0, 100.0], 0.9, WeibullIntervalMethod.LikelihoodRatio, [0.1, 0.5]), AnalyticsJson.Default.WeibullMleResult),
         ["KaplanMeier"] = c => Out(c.KaplanMeier(Positive), AnalyticsJson.Default.KaplanMeierResult),
         ["KaplanMeier(nothing failed)"] = c => Out(c.KaplanMeier([], [95.0, 100.0], 0.9, 50), AnalyticsJson.Default.KaplanMeierResult),
+        ["CumulativeIncidence"] = c => Out(c.CumulativeIncidence([1, 2, 3, 4], ["a", "b", "a", null]), AnalyticsJson.Default.CumulativeIncidenceResult),
+        ["CumulativeIncidence(every unit taken)"] = c => Out(c.CumulativeIncidence([1, 2], ["a", "a"]), AnalyticsJson.Default.CumulativeIncidenceResult),
         ["WeibullMrr"] = c => Out(c.WeibullMrr(Positive), AnalyticsJson.Default.WeibullMrrResult),
         ["WeibullMrr(suspensions)"] = c => Out(c.WeibullMrr(Positive, [95.0, 100.0]), AnalyticsJson.Default.WeibullMrrResult),
         ["WeibullReliability"] = c => Out(c.WeibullReliability(2, 100, [50, 100], [0.1]), AnalyticsJson.Default.WeibullReliabilityResult),

@@ -4663,6 +4663,56 @@
       }
     },
     {
+      "id": "cumulative_incidence",
+      "summary": "The cumulative incidence of causes that exclude one another (competing risks, Aalen-Johansen): the share of all units each cause has taken by each time, with its intervals.",
+      "input": {
+        "schema": "schemas/wasm.schema.json#/$defs/cumulative_incidence.input",
+        "arguments": ["times", "causes", "confidence"],
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "output": {
+        "schema": "schemas/wasm.schema.json#/$defs/cumulative_incidence.output",
+        "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"
+      },
+      "contract_test": "src/wasm.rs::engine_card_tests::every_export_is_a_card_operation_with_its_arguments",
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "effects": {
+        "filesystem": "none",
+        "network": "none",
+        "clock": "none",
+        "randomness": "none"
+      },
+      "determinism": {
+        "kind": "deterministic",
+        "test": "src/wasm.rs::engine_card_tests::the_crate_reads_no_clock_and_no_randomness"
+      },
+      "validation": {
+        "status": "partial",
+        "checks": [
+          {
+            "claim": "The incidence of each cause and its log-log limits equal the reference, including events of both causes and suspensions at the same time.",
+            "reference_kind": "reference_implementation",
+            "reference": "scikit-survival 0.28.0, cumulative_incidence_competing_risks(conf_type='log-log', var_type='Dinse_Approx')",
+            "method": "compares every step of both causes of a seeded sample of 40 with the reference's",
+            "tolerance": "counts and times exact; shares and limits 1e-12",
+            "test": "src/survival/competing.rs::tests::matches_reference_software"
+          }
+        ],
+        "limits": [
+          "Checked against the reference above for the sample that test lists; other data are compared with the defining sums, not with another package.",
+          "The coverage of the intervals is not simulated; with few events of a cause it is approximate."
+        ]
+      },
+      "performance": {
+        "status": "none"
+      }
+    },
+    {
       "id": "weibull_reliability",
       "summary": "Reliability of a Weibull distribution: MTBF, and at given times the reliability R(t) and hazard rate h(t), and for given fractions failed the B-life.",
       "input": {

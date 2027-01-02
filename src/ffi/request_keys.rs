@@ -481,6 +481,11 @@ pub(super) fn entry_points() -> Vec<(&'static str, Entry, Value)> {
             json!({ "failure_times": positive() }),
         ),
         ep(
+            "uanalytics_cumulative_incidence",
+            uanalytics_cumulative_incidence,
+            json!({ "times": [1, 2, 3], "causes": ["a", "b", null] }),
+        ),
+        ep(
             "uanalytics_weibull_mle",
             uanalytics_weibull_mle,
             json!({ "failure_times": positive() }),

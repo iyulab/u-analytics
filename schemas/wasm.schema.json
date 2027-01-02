@@ -645,6 +645,33 @@
       ],
       "type": "object"
     },
+    "CauseIncidenceDto": {
+      "description": "The cumulative incidence of one cause.",
+      "properties": {
+        "cause": {
+          "type": "string"
+        },
+        "events": {
+          "description": "How many units it took.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "0 before the first point, constant between points.",
+          "items": {
+            "$ref": "#/$defs/IncidencePointDto"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cause",
+        "events",
+        "points"
+      ],
+      "type": "object"
+    },
     "ChartPointDto": {
       "properties": {
         "index": {
@@ -992,6 +1019,41 @@
       },
       "required": [
         "mean"
+      ],
+      "type": "object"
+    },
+    "CumulativeIncidenceDto": {
+      "description": "The cumulative incidence of every cause.",
+      "properties": {
+        "causes": {
+          "description": "Sorted by name.",
+          "items": {
+            "$ref": "#/$defs/CauseIncidenceDto"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "The level of every interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "longest_time": {
+          "description": "The longest time watched: the curves are known up to here.",
+          "format": "double",
+          "type": "number"
+        },
+        "suspensions": {
+          "description": "Units no cause had taken when their watch ended.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "suspensions",
+        "confidence",
+        "longest_time",
+        "causes"
       ],
       "type": "object"
     },
@@ -2187,6 +2249,58 @@
         "i_points",
         "mr_points",
         "in_control"
+      ],
+      "type": "object"
+    },
+    "IncidencePointDto": {
+      "description": "One step of a cause's incidence: a distinct time of its events.",
+      "properties": {
+        "at_risk": {
+          "description": "Units still watched just before `time`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "description": "Units this cause took at `time`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "incidence": {
+          "description": "Estimated share of all units that this cause has taken by `time`.",
+          "format": "double",
+          "type": "number"
+        },
+        "interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IntervalDto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pointwise."
+        },
+        "std_error": {
+          "description": "`null` once the cause has taken every unit, as is `interval`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time",
+        "at_risk",
+        "events",
+        "incidence"
       ],
       "type": "object"
     },
@@ -5637,6 +5751,43 @@
         "$ref": "#/$defs/CounterTotalDto"
       },
       "type": "array"
+    },
+    "cumulative_incidence.input": {
+      "additionalProperties": false,
+      "description": "The arguments of cumulative_incidence(times, causes, confidence), by name; the WebAssembly function takes them in that order.",
+      "properties": {
+        "causes": {
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "times": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "times",
+        "causes"
+      ],
+      "type": "object"
+    },
+    "cumulative_incidence.output": {
+      "$ref": "#/$defs/CumulativeIncidenceDto"
     },
     "cusum.input": {
       "additionalProperties": false,

@@ -465,6 +465,21 @@ public sealed class AnalyticsClient : IDisposable
             ("until", Request.Num("until", until)));
 
     /// <summary>
+    /// The share of all units that each of several causes has taken by each time, where the first
+    /// to come rules out the others (competing risks; Aalen-Johansen).
+    /// <paramref name="causes"/>[i] is what unit i left by at <paramref name="times"/>[i] (finite,
+    /// &gt;= 0), <c>null</c> when it was still there. At any time the shares add up to the share
+    /// that has left at all; giving <see cref="KaplanMeier"/> the units another cause took as
+    /// suspensions overstates the share instead. Every interval is at
+    /// <paramref name="confidence"/> (default 0.95).
+    /// </summary>
+    public CumulativeIncidenceResult CumulativeIncidence(double[] times, IReadOnlyList<string?> causes, double? confidence = null)
+        => Call(NativeInterop.uanalytics_cumulative_incidence, AnalyticsJson.Default.CumulativeIncidenceResult,
+            ("times", Request.Nums("times", times)),
+            ("causes", Request.Names(causes)),
+            ("confidence", Request.Num("confidence", confidence)));
+
+    /// <summary>
     /// Reliability metrics of a Weibull: <c>mtbf</c>, and arrays aligned with the inputs —
     /// <c>reliability</c> and <c>hazard_rate</c> at each of <paramref name="times"/>,
     /// <c>b_life</c> at each of <paramref name="fractionsFailed"/> (0.1 is B10; the time to

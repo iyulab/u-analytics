@@ -95,6 +95,18 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void A_cause_takes_its_share_of_all_units()
+    {
+        var r = _client.CumulativeIncidence([1, 2, 3, 4], ["seal", "motor", "seal", null]);
+        Assert.Equal(["motor", "seal"], r.Causes.Select(c => c.Cause));
+        Assert.Equal([0.25, 0.5], r.Causes[1].Points.Select(p => p.Incidence));
+        Assert.Equal((1, 4.0), (r.Suspensions, r.LongestTime));
+        Assert.Null(_client.CumulativeIncidence([1], ["seal"]).Causes[0].Points[0].Interval);
+        var e = Assert.Throws<AnalyticsException>(() => _client.CumulativeIncidence([1, 2], ["seal"]));
+        Assert.Equal(("dimension_mismatch", "causes"), (e.ErrorCode, e.Parameter));
+    }
+
+    [Fact]
     public void Survivors_lengthen_the_weibull_scale()
     {
         double[] failures = [55, 187, 216, 240, 244, 335];

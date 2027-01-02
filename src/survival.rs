@@ -13,6 +13,15 @@
 //! against and the answer when the fit is poor. What it cannot do is say
 //! anything past the longest time watched.
 //!
+//! # Units that can leave in several ways
+//!
+//! A suspension is a unit that could still have the event after its watch
+//! ended. A unit that another event took first -- a pump replaced for its motor
+//! when the question is its seal, a death before a relapse -- cannot. Counted
+//! as a suspension, it is treated as if it could, and `1 − S(t)` is then more
+//! than the share that has the event by `t`. [`cumulative_incidence`] takes the
+//! cause each unit left by and gives that share for every cause.
+//!
 //! # Method
 //!
 //! With `dⱼ` failures at the distinct failure time `tⱼ` and `nⱼ` units still
@@ -34,6 +43,11 @@
 //!   `min(T, τ)`. Its variance is `Σ_{tⱼ ≤ τ} Aⱼ² dⱼ / (nⱼ(nⱼ − dⱼ))`, `Aⱼ` the area
 //!   from `tⱼ` to `τ` (Klein & Moeschberger 2003, §4.5). The mean itself cannot
 //!   be estimated while units are still running.
+//! - **Cumulative incidence** (Aalen & Johansen 1978) -- of cause `k`,
+//!   `F_k(t) = Σ_{tⱼ ≤ t} S(tⱼ−)·d_kj/nⱼ`, with `S` the curve of any event. Its
+//!   variance is the delta method's (Dinse & Larson 1986, eq. 6), which is
+//!   Greenwood's when there is one cause; its interval is normal on
+//!   `ln(−ln F_k)`. Pointwise, as for the curve.
 //!
 //! # References
 //!
@@ -45,8 +59,16 @@
 //! - Kalbfleisch & Prentice (2002), *The Statistical Analysis of Failure Time
 //!   Data*, 2nd ed.
 //! - Klein & Moeschberger (2003), *Survival Analysis*, 2nd ed.
+//! - Aalen & Johansen (1978), "An empirical transition matrix for
+//!   non-homogeneous Markov chains based on censored observations",
+//!   *Scand. J. Statist.* 5(3), 141–150.
+//! - Dinse & Larson (1986), "A note on semi-Markov models for partially
+//!   censored data", *Biometrika* 73(2), 379–386.
 
 use u_numflow::special::inverse_normal_cdf;
+
+mod competing;
+pub use competing::{cumulative_incidence, CauseIncidence, CumulativeIncidence, IncidencePoint};
 
 /// How far a survival may sit above a level and still count as having reached
 /// it: the rounding of a product of ratios, not a statistical allowance.
@@ -56,7 +78,7 @@ const LEVEL_ROUNDING: f64 = 1e-12;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum SurvivalError {
-    /// Neither a failure nor a suspension was given.
+    /// No unit was given.
     NoObservations,
     /// A failure time that is negative or not finite.
     FailureTime {
@@ -87,6 +109,20 @@ pub enum SurvivalError {
         /// the longest time, after which the curve is 0.
         max: Option<f64>,
     },
+    /// A time of [`cumulative_incidence`] that is negative or not finite.
+    Time {
+        /// Position of the first such time.
+        index: usize,
+        /// The time given.
+        got: f64,
+    },
+    /// The times and the causes of [`cumulative_incidence`] differ in number.
+    Causes {
+        /// How many times were given.
+        times: usize,
+        /// How many causes were given.
+        causes: usize,
+    },
 }
 
 impl core::fmt::Display for SurvivalError {
@@ -95,6 +131,14 @@ impl core::fmt::Display for SurvivalError {
             SurvivalError::NoObservations => {
                 write!(f, "at least one failure or suspension time is needed")
             }
+            SurvivalError::Time { index, got } => write!(
+                f,
+                "the time at index {index} must be a finite number >= 0 (got {got})"
+            ),
+            SurvivalError::Causes { times, causes } => write!(
+                f,
+                "one cause (or none) per time is needed: {times} times, {causes} causes"
+            ),
             SurvivalError::FailureTime { index, got } => write!(
                 f,
                 "the failure time at index {index} must be a finite number >= 0 (got {got})"

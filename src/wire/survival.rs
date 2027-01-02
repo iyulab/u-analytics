@@ -1,7 +1,5 @@
-//! Weibull fits and reliability metrics, Box-Cox capability, and the sigma
-//! level ↔ PPM conversion — the reliability and non-normal capability surface
-//! both transports carry.
-//! The Kaplan-Meier survival curve.
+//! The Kaplan-Meier survival curve, and the cumulative incidence of causes that
+//! exclude one another.
 
 use super::*;
 use crate::survival::SurvivalError;
@@ -82,6 +80,65 @@ pub(crate) struct KaplanMeierDto {
     pub(crate) restricted_mean: RestrictedMeanDto,
 }
 
+/// `{ times, causes, confidence? }` — the C ABI request.
+#[cfg(feature = "ffi")]
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CumulativeIncidenceRequestDto {
+    pub(crate) times: Vec<f64>,
+    pub(crate) causes: Vec<Option<String>>,
+    #[serde(default)]
+    pub(crate) confidence: Option<f64>,
+}
+
+/// One step of a cause's incidence: a distinct time of its events.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+pub(crate) struct IncidencePointDto {
+    pub(crate) time: f64,
+    /// Units still watched just before `time`.
+    pub(crate) at_risk: usize,
+    /// Units this cause took at `time`.
+    pub(crate) events: usize,
+    /// Estimated share of all units that this cause has taken by `time`.
+    pub(crate) incidence: f64,
+    /// `null` once the cause has taken every unit, as is `interval`.
+    pub(crate) std_error: Option<f64>,
+    /// Pointwise.
+    pub(crate) interval: Option<IntervalDto>,
+}
+
+/// The cumulative incidence of one cause.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+pub(crate) struct CauseIncidenceDto {
+    pub(crate) cause: String,
+    /// How many units it took.
+    pub(crate) events: usize,
+    /// 0 before the first point, constant between points.
+    pub(crate) points: Vec<IncidencePointDto>,
+}
+
+/// The cumulative incidence of every cause.
+#[derive(Serialize, Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(all(test, feature = "wasm"), derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "wasm", tsify(missing_as_null))]
+pub(crate) struct CumulativeIncidenceDto {
+    /// Units no cause had taken when their watch ended.
+    pub(crate) suspensions: usize,
+    /// The level of every interval.
+    pub(crate) confidence: f64,
+    /// The longest time watched: the curves are known up to here.
+    pub(crate) longest_time: f64,
+    /// Sorted by name.
+    pub(crate) causes: Vec<CauseIncidenceDto>,
+}
+
 fn interval((lower, upper): (f64, f64)) -> IntervalDto {
     IntervalDto { lower, upper }
 }
@@ -106,6 +163,13 @@ fn refuse(e: SurvivalError) -> WireError {
             "failure_times: at least one failure or suspension time is needed",
         ),
         SurvivalError::FailureTime { index, got } => time("failure_times", index, got),
+        SurvivalError::Time { index, got } => time("times", index, got),
+        SurvivalError::Causes { times, causes } => {
+            WireError::new(code::DIMENSION_MISMATCH, None, e.to_string())
+                .about("causes")
+                .with("expected", Detail::Num(times as f64))
+                .with("got", Detail::Num(causes as f64))
+        }
         SurvivalError::SuspensionTime { index, got } => time("suspension_times", index, got),
         SurvivalError::Confidence { got } => WireError::out_of_range(
             "confidence",
@@ -165,9 +229,68 @@ pub(crate) fn kaplan_meier_dto(
     })
 }
 
+pub(crate) fn cumulative_incidence_dto(
+    times: &[f64],
+    causes: &[Option<String>],
+    confidence: Option<f64>,
+) -> Result<CumulativeIncidenceDto, WireError> {
+    let r = crate::survival::cumulative_incidence(times, causes, confidence.unwrap_or(0.95))
+        .map_err(|e| match e {
+            SurvivalError::NoObservations => WireError::empty_input("times"),
+            e => refuse(e),
+        })?;
+    Ok(CumulativeIncidenceDto {
+        suspensions: r.suspensions(),
+        confidence: r.confidence(),
+        longest_time: r.longest_time(),
+        causes: r
+            .causes()
+            .iter()
+            .map(|c| CauseIncidenceDto {
+                cause: c.cause.clone(),
+                events: c.events,
+                points: c
+                    .points
+                    .iter()
+                    .map(|p| IncidencePointDto {
+                        time: p.time,
+                        at_risk: p.at_risk,
+                        events: p.events,
+                        incidence: p.incidence,
+                        std_error: p.std_error,
+                        interval: p.interval.map(interval),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cumulative_incidence_says_where_and_what_is_allowed() {
+        let of = |t: &[f64], c: &[Option<&str>], level| {
+            let c: Vec<_> = c.iter().map(|c| c.map(String::from)).collect();
+            let e = cumulative_incidence_dto(t, &c, level).unwrap_err();
+            (e.code, e.parameter.unwrap(), e.index)
+        };
+        assert_eq!(of(&[], &[], None), ("empty_input", "times".into(), None));
+        assert_eq!(
+            of(&[1.0, 2.0], &[None], None),
+            ("dimension_mismatch", "causes".into(), None)
+        );
+        assert_eq!(
+            of(&[1.0, -2.0], &[None, Some("a")], None),
+            ("parameter_out_of_range", "times".into(), Some(1))
+        );
+        assert_eq!(
+            of(&[1.0], &[None], Some(0.0)),
+            ("parameter_out_of_range", "confidence".into(), None)
+        );
+    }
 
     #[test]
     fn refusals_say_where_and_what_is_allowed() {

@@ -53,6 +53,14 @@ internal static class Request
     }
 
     /// <summary>Whole numbers as given; the engine refuses one that is not a group.</summary>
+    internal static JsonArray Names(IReadOnlyList<string?> values)
+    {
+        var array = new JsonArray();
+        foreach (var value in values)
+            array.Add((JsonNode?)value);
+        return array;
+    }
+
     internal static JsonArray Whole(IReadOnlyList<int> values)
     {
         var array = new JsonArray();

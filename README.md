@@ -16,7 +16,7 @@ hypothesis testing for industrial quality engineering.
 | `spc` | Control charts (X̄-R, X̄-S, I-MR, P, NP, C, U, Laney P'/U', G, T) with selectable run tests (`RuleSet`; Shewhart/Western Electric/Nelson sets), subgroups n=2..=25 |
 | `capability` | Process capability indices (Cp, Cpk, Pp, Ppk, Cpm), sigma level, and Box-Cox non-normal capability |
 | `weibull` | Weibull parameter estimation (MLE, MRR) and reliability analysis (R(t), MTBF, B-life) |
-| `survival` | Kaplan-Meier survival curve of right-censored times — median, restricted mean and their intervals |
+| `survival` | Kaplan-Meier survival curve of right-censored times — median, restricted mean and their intervals; cumulative incidence of causes that exclude one another |
 | `point_process` | Event-time trend of one unit (a repairable system's failures, a service's incidents): Laplace and MIL-HDBK-189 tests against a constant rate, power-law process (Crow-AMSAA) fit |
 | `counter` | Increments of a cumulative counter (a meter's register, an hour meter, a production or byte counter), each classified — normal, declared reset or replacement, wrap through a known modulus, or unexplained — and summed over intervals |
 | `detection` | Change-point detection (CUSUM, EWMA, PELT) and one-shot anomaly scoring by spectral residual saliency (Ren et al. 2019) |
@@ -249,6 +249,28 @@ assert_eq!(curve.quantile(0.5), Some(240.0));
 let mean = curve.restricted_mean(300.0).unwrap();
 println!("median 240 h; {:.0} h of the first 300 on average, ± {:.0}", mean.mean, mean.std_error.unwrap());
 ```
+
+#### When units can leave in several ways
+
+A suspension is a unit that could still have the event after its watch ended. A
+unit that something else took first — a pump replaced for its motor when the
+question is its seal — cannot, and counting it as a suspension overstates the
+share that has the event. `cumulative_incidence` takes what each unit left by and
+estimates the share of all units each cause has taken by each time
+(Aalen & Johansen 1978). The shares add up to `1 − S` of the curve of any event.
+
+```rust
+use u_analytics::survival::cumulative_incidence;
+
+let hours = [1.0, 2.0, 3.0, 4.0];
+let left_by = [Some("seal"), Some("motor"), Some("seal"), None];
+let r = cumulative_incidence(&hours, &left_by, 0.95).unwrap();
+assert_eq!(r.incidence_at(&"seal", 3.0), Some(0.5));
+```
+
+- **Intervals**: the delta-method variance (Dinse & Larson 1986), on `ln(−ln F)`;
+  pointwise
+- **Groups**: one call per group; the causes' names are the order of the result
 
 ### Event-Time Trend — is a unit failing more often?
 
@@ -1210,6 +1232,29 @@ const r = kaplan_meier([1, 2, 2, 5, 9], [3, 8, 12], { until: 10 });
 if (r.median !== 5 || r.restricted_mean.mean > 10) throw new Error("unexpected");
 ```
 
+The share each of several causes takes, when the first to come rules out the others:
+
+```ts
+cumulative_incidence(times, causes, confidence?):
+  { suspensions, confidence, longest_time,
+    causes: { cause, events,
+              points: { time, at_risk, events, incidence, std_error: number | null,
+                        interval: { lower, upper } | null }[] }[] }
+  // causes[i]: the name of what unit i left by at times[i], null when it was still there
+  // times finite and >= 0; confidence in (0, 1), default 0.95
+  // result causes: sorted by name; points: one per distinct time of its events, 0 before the
+  //   first, constant between two; known up to longest_time
+  // std_error / interval: null once the cause has taken every unit
+```
+
+```js
+const { cumulative_incidence } = require("@iyulab/u-analytics");
+// Months a customer stayed, and why they left; the last one is still there.
+const r = cumulative_incidence([1, 2, 3, 4], ["price", "moved", "price", null]);
+const price = r.causes.find((c) => c.cause === "price");
+if (price.points.at(-1).incidence !== 0.5) throw new Error("unexpected");
+```
+
 The B10 life of a fleet with units still running, and how sure it is:
 
 ```js
@@ -1831,7 +1876,8 @@ request (`uanalytics_boxcox_capability`, `uanalytics_weibull_reliability`), wrap
 scalar as `{ "sigma": s }` / `{ "ppm": p }` → `{ "value": … }` (`uanalytics_sigma_to_ppm`,
 `uanalytics_ppm_to_sigma`), and take `{ "failure_times": [...] }` for the fits
 (`uanalytics_weibull_mle`, `uanalytics_weibull_mrr`); `uanalytics_kaplan_meier` takes
-`{failure_times, suspension_times?, confidence?, until?}`. The responses are the WASM ones.
+`{failure_times, suspension_times?, confidence?, until?}` and `uanalytics_cumulative_incidence`
+`{times, causes, confidence?}`. The responses are the WASM ones.
 
 The hypothesis tests take their WASM arguments as one object and return the WASM
 results — `uanalytics_one_sample_t_test` `{data, mu0}`, `uanalytics_two_sample_t_test` /
@@ -1879,6 +1925,8 @@ in the CHANGELOG entry that changes it.
 - Nelson, L.S. (1984). "The Shewhart Control Chart -- Tests for Special Causes"
 - Abernethy, R.B. (2006). *The New Weibull Handbook*, 5th ed.
 - Kaplan, E.L. & Meier, P. (1958). Nonparametric estimation from incomplete observations. *JASA*, 53(282), 457–481.
+- Aalen, O.O. & Johansen, S. (1978). An empirical transition matrix for non-homogeneous Markov chains based on censored observations. *Scand. J. Statist.*, 5(3), 141–150.
+- Dinse, G.E. & Larson, M.G. (1986). A note on semi-Markov models for partially censored data. *Biometrika*, 73(2), 379–386.
 - Page, E.S. (1954). "Continuous Inspection Schemes", *Biometrika*
 - Roberts, S.W. (1959). "Control Chart Tests Based on Geometric Moving Averages"
 - Lucas, J.M. (1985). "Counted Data CUSUM's", *Technometrics* 27(2), 129–144

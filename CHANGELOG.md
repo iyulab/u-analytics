@@ -8,6 +8,14 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Added
+
+- `cumulative_incidence`, on every surface (C ABI `uanalytics_cumulative_incidence`, .NET `CumulativeIncidence`): for
+  units that can leave in one of several ways of which the first rules out the others, the share of all units each cause
+  has taken by each time, with pointwise intervals. Handing the units another cause took to `kaplan_meier` as suspensions
+  overstates that share; its documentation now says so.
+  - Rust: `SurvivalError` has the variants `Time` and `Causes`.
+
 ## [0.41.0] - 2027-01-02
 
 The .NET client is `UAnalytics` 0.35.0.

@@ -450,6 +450,31 @@ public sealed record KaplanMeierResult(int Failures, int Suspensions, double Con
 public sealed record SurvivalPoint(double Time, int AtRisk, int Failures, double Survival, double? StdError,
     ConfidenceInterval? Interval);
 
+/// <summary>The cumulative incidence of causes that exclude one another.</summary>
+/// <param name="Suspensions">Units no cause had taken when their watch ended.</param>
+/// <param name="Confidence">The level of every interval.</param>
+/// <param name="LongestTime">The longest time watched: the curves are known up to here.</param>
+/// <param name="Causes">Every cause that took a unit, sorted by name.</param>
+public sealed record CumulativeIncidenceResult(int Suspensions, double Confidence, double LongestTime,
+    IReadOnlyList<CauseIncidence> Causes);
+
+/// <summary>The cumulative incidence of one cause.</summary>
+/// <param name="Cause">Its name.</param>
+/// <param name="Events">How many units it took.</param>
+/// <param name="Points">Its steps, one per distinct time of its events: 0 before the first,
+/// constant between two.</param>
+public sealed record CauseIncidence(string Cause, int Events, IReadOnlyList<IncidencePoint> Points);
+
+/// <summary>A step of a cause's cumulative incidence.</summary>
+/// <param name="Time">The time.</param>
+/// <param name="AtRisk">Units still watched just before it.</param>
+/// <param name="Events">Units the cause took at it.</param>
+/// <param name="Incidence">Estimated share of all units that the cause has taken by then.</param>
+/// <param name="StdError">Its standard error; <c>null</c> once the cause has taken every unit.</param>
+/// <param name="Interval">Pointwise limits; <c>null</c> as <paramref name="StdError"/>.</param>
+public sealed record IncidencePoint(double Time, int AtRisk, int Events, double Incidence, double? StdError,
+    ConfidenceInterval? Interval);
+
 /// <summary>Limits of a median survival time; <c>null</c> where that limit of the curve does not
 /// get down to one half — no <see cref="Upper"/>: the data puts no bound on it.</summary>
 public sealed record MedianInterval(double? Lower, double? Upper);

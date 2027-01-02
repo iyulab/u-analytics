@@ -1233,6 +1233,16 @@ wire_export!(
 );
 
 wire_export!(
+    /// Cumulative incidence of causes that exclude one another: `{times[],
+    /// causes[], confidence?}` → `{suspensions, confidence, longest_time,
+    /// causes: [{cause, events, points}]}`; `causes[i]` is what unit `i` left
+    /// by at `times[i]`, `null` when it was still there.
+    uanalytics_cumulative_incidence,
+    crate::wire::survival::CumulativeIncidenceRequestDto,
+    |r| crate::wire::survival::cumulative_incidence_dto(&r.times, &r.causes, r.confidence)
+);
+
+wire_export!(
     /// Reliability metrics of a Weibull: `{shape, scale, times?, fractions_failed?}`
     /// → `{mtbf, reliability[], hazard_rate[], b_life[]}` aligned with the inputs.
     uanalytics_weibull_reliability,
@@ -2535,6 +2545,27 @@ mod tests {
         assert_eq!(
             (code, b["parameter"].as_str(), b["max"].as_f64()),
             (-3, Some("until"), Some(4.0))
+        );
+    }
+
+    #[test]
+    fn cumulative_incidence_round_trips() {
+        let (code, b) = call(
+            uanalytics_cumulative_incidence,
+            r#"{"times": [1, 2, 3, 4], "causes": ["seal", "motor", "seal", null]}"#,
+        );
+        assert_eq!(code, 0, "{b}");
+        assert_eq!(b["causes"][0]["cause"].as_str(), Some("motor"));
+        let seal = &b["causes"][1];
+        assert_eq!(seal["points"][1]["incidence"].as_f64(), Some(0.5));
+        let (code, b) = call(
+            uanalytics_cumulative_incidence,
+            r#"{"times": [1, 2], "causes": ["seal", 3]}"#,
+        );
+        assert_eq!(
+            (code, b["code"].as_str(), b["index"].as_u64()),
+            (-2, Some("malformed_input"), Some(1)),
+            "{b}"
         );
     }
 

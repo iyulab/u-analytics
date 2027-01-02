@@ -18,7 +18,8 @@
   regression (`WeibullMrr`); `WeibullReliability` — MTBF, R(t), h(t) and B-lives, with
   confidence intervals when given an MLE fit (`WeibullReliability(fit, …)`) or its `Covariance`;
   `KaplanMeier` — the survival curve of the same times with no distribution assumed: median,
-  mean up to a chosen time, and their intervals
+  mean up to a chosen time, and their intervals; `CumulativeIncidence` — when units can leave in
+  one of several ways, the share each way has taken by each time
 - **Non-normal capability**: `BoxCoxCapability`, and `SigmaToPpm` / `PpmToSigma` on the
   1.5σ-shift convention
 - **Event-time trend**: whether one unit's events (failures of a repairable system,

@@ -131,6 +131,13 @@
         "values": {}
       }
     },
+    "uanalytics_cumulative_incidence": {
+      "properties": {
+        "causes": {},
+        "confidence": {},
+        "times": {}
+      }
+    },
     "uanalytics_cusum": {
       "properties": {
         "after_signal": {

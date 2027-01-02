@@ -56,7 +56,7 @@ use crate::wire::{
         attributes_options, deviation_dto, group_rows, standardized_dto, standardized_p_dto,
         standardized_u_dto, variables_options, AttributesOptions, VariablesOptions,
     },
-    survival::kaplan_meier_dto,
+    survival::{cumulative_incidence_dto, kaplan_meier_dto},
     tolerance::{tolerance_factor_value, tolerance_interval_dto},
     type1_gage::type1_gage_study_dto,
     Whole,
@@ -2733,6 +2733,27 @@ pub fn kaplan_meier(
     )
 }
 
+/// The share of all units that each of several causes has taken by each time,
+/// where the first to come rules out the others (competing risks;
+/// Aalen-Johansen). `{ suspensions, confidence, longest_time, causes: [{
+/// cause, events, points }] }`, the causes sorted by name.
+///
+/// `causes[i]` is what unit `i` left by at `times[i]` (finite, `>= 0`), `null`
+/// when it was still there. `confidence` (in (0, 1), default 0.95) is the level
+/// of the intervals. At any time the shares add up to the share that has left
+/// at all. Handing the units another cause took to `kaplan_meier` as
+/// suspensions overstates the share instead.
+#[wasm_bindgen(unchecked_return_type = "CumulativeIncidenceDto")]
+pub fn cumulative_incidence(
+    #[wasm_bindgen(unchecked_param_type = "number[] | Float64Array")] times: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "(string | null)[]")] causes: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "number | null")] confidence: Option<f64>,
+) -> Result<JsValue, JsValue> {
+    let times = read_numbers(&times, "times").map_err(js_err)?;
+    let causes: Vec<Option<String>> = from_js(causes, Arg::Part("causes"))?;
+    to_js(&cumulative_incidence_dto(&times, &causes, confidence).map_err(js_err)?)
+}
+
 /// The optional third argument of [`kaplan_meier`].
 #[derive(serde::Deserialize, Default)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -5285,6 +5306,15 @@ mod engine_card_tests {
                 optional("options", s.of::<Option<KaplanMeierOptions>>()),
             ],
             s.of::<crate::wire::survival::KaplanMeierDto>(),
+        );
+        s.op(
+            "cumulative_incidence",
+            vec![
+                arg("times", numbers()),
+                arg("causes", s.of::<Vec<Option<String>>>()),
+                optional("confidence", s.of::<Option<f64>>()),
+            ],
+            s.of::<crate::wire::survival::CumulativeIncidenceDto>(),
         );
         s.op(
             "weibull_reliability",
