@@ -87,7 +87,7 @@ let chart = standardized_chart(
     &values,
     &groups,
     &[10.0, 20.0],
-    GroupStandard::Known(&[0.2, 0.1]), // or GroupStandard::Estimated
+    GroupStandard::Known(&[0.2, 0.1]), // or Partly(&[Some(0.2), None]), or Estimated
     RuleSet::default(),
 )
 .unwrap();
@@ -850,11 +850,11 @@ the wrong row.
 short_run_deviation_chart(values: number[], groups: number[], targets: number[],
                           options?: { rules?: RuleSetName | RuleName[], sigma?: number }): ShortRunChart
 short_run_standardized_chart(values: number[], groups: number[], targets: number[],
-                             options?: { rules?: RuleSetName | RuleName[], spreads?: number[] }): ShortRunChart
+                             options?: { rules?: RuleSetName | RuleName[], spreads?: (number | null)[] }): ShortRunChart
 short_run_p_chart(samples: [defectives: number, size: number][], groups: number[],
-                  options?: { centers?: number[], phi?: number | "estimate" }): ShortRunAttributeChart
+                  options?: { centers?: (number | null)[], phi?: number | "estimate" }): ShortRunAttributeChart
 short_run_u_chart(samples: [defects: number, units: number][], groups: number[],
-                  options?: { centers?: number[], phi?: number | "estimate" }): ShortRunAttributeChart
+                  options?: { centers?: (number | null)[], phi?: number | "estimate" }): ShortRunAttributeChart
 
 type ShortRunChart = {
   scale: "deviation" | "standardized", groups: number[],
@@ -862,10 +862,12 @@ type ShortRunChart = {
   mr_cl: number, mr_ucl: number, mr_lcl: number,
   sigma_hat: number,                                    // 1 when standardized
   group_spreads: (number | null)[],                     // the spread used per group; [] when "deviation"
+  group_estimated: boolean[],                           // whether it was estimated from values; [] when "deviation"
   i_points: ChartPoint[], mr_points: ChartPoint[],      // a point's group is groups[point.index]
   in_control: boolean }
 type ShortRunAttributeChart = {
   groups: number[], group_centers: (number | null)[],   // null: a group no sample names
+  group_estimated: boolean[],                           // whether the centre was estimated from samples
   phi: number,                                          // the factor used; 1 without a correction
   points: AttrPoint[],                                  // each against its own group's cl and limits; z as above
   in_control: boolean }
@@ -880,7 +882,9 @@ least 3 observations in the group and values that are not all equal. An estimate
 the limits approximate; fix it from an earlier study when there is one. The attributes charts
 plot each sample against the centre of its own group: a given `centers` entry (a proportion
 strictly between 0 and 1, a rate above 0) or the group's total events over its total exposure
-(at least 2 samples per group). `values` and `targets` must be in one unit — the library cannot
+(at least 2 samples per group). A `null` entry in `spreads` or `centers` has that group estimated and the
+others taken as given — a run of parts with a studied value and parts made for the first time — and
+only the estimated groups need the observations above; `group_estimated` says which they were. `values` and `targets` must be in one unit — the library cannot
 tell.
 
 The binomial or Poisson standard error shrinks as samples grow, so with large samples the ordinary
@@ -896,9 +900,9 @@ with it.
 A refusal that is about one group rather than one row — `insufficient_data` for a group too small
 to estimate, `degenerate_data` for one that never moves, `parameter_out_of_range` for a bad
 `spreads` or `centers` entry — carries the **group** as `index`; a group beyond `targets` is
-`parameter_out_of_range` on `groups` with the row as `index`. A key an options object does not
+`parameter_out_of_range` on `groups` with the row as `index`. A field an options object does not
 take (`sigma` on the standardized chart, `spreads` on the deviation chart) is refused as
-`unknown_option`.
+`malformed_input`.
 
 ```js
 const { short_run_standardized_chart } = require("@iyulab/u-analytics");

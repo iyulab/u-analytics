@@ -40,9 +40,17 @@ internal static class Request
         return array;
     }
 
-    /// <summary>An optional array of numbers; <c>null</c> is left out of the request.</summary>
-    internal static JsonArray? OptionalNums(string parameter, IReadOnlyList<double>? values)
-        => values is null ? null : Nums(parameter, values);
+    /// <summary>An optional array of numbers, <c>null</c> entries sent as they are; a <c>null</c> array is left
+    /// out of the request.</summary>
+    internal static JsonArray? OptionalNums(string parameter, IReadOnlyList<double?>? values)
+    {
+        if (values is null)
+            return null;
+        var array = new JsonArray();
+        for (var i = 0; i < values.Count; i++)
+            array.Add(values[i] is { } v ? Num(parameter, v, i) : null);
+        return array;
+    }
 
     /// <summary>Whole numbers as given; the engine refuses one that is not a group.</summary>
     internal static JsonArray Whole(IReadOnlyList<int> values)

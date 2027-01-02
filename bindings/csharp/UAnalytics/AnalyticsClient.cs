@@ -237,7 +237,7 @@ public sealed class AnalyticsClient : IDisposable
     /// a part number, a recipe -- has an aim of its own for each; every observation is put on a
     /// scale common to all of them, <c>x − target</c>, and the deviations are charted on one
     /// individuals and moving-range chart centred at 0. The groups are assumed to vary alike
-    /// (use <see cref="ShortRunStandardizedChart(double[], int[], double[], IReadOnlyList{RunRule}?, double[])"/>
+    /// (use <see cref="ShortRunStandardizedChart(double[], int[], double[], IReadOnlyList{RunRule}?, double?[])"/>
     /// when they do not). <paramref name="values"/> and <paramref name="targets"/> must be in one
     /// unit: the engine cannot tell.
     /// </summary>
@@ -276,9 +276,9 @@ public sealed class AnalyticsClient : IDisposable
     /// <param name="targets">The aim of each group.</param>
     /// <param name="rules">The run tests to apply; <c>null</c>: <see cref="RunRuleSet.Shewhart"/>.</param>
     /// <param name="spreads">The known spread (greater than 0) of each group, indexed like
-    /// <paramref name="targets"/>; <c>null</c>: estimated per group.</param>
+    /// <paramref name="targets"/>, <c>null</c> for a group to estimate; <c>null</c>: every group is estimated.</param>
     public ShortRunChartResult ShortRunStandardizedChart(double[] values, int[] groups, double[] targets,
-        IReadOnlyList<RunRule>? rules = null, double[]? spreads = null)
+        IReadOnlyList<RunRule>? rules = null, double?[]? spreads = null)
         => Call(NativeInterop.uanalytics_short_run_standardized_chart, AnalyticsJson.Default.ShortRunChartResult,
             ("values", Request.Nums("values", values)), ("groups", Request.Whole(groups)),
             ("targets", Request.Nums("targets", targets)), ("rules", Request.Rules(rules)),
@@ -286,7 +286,7 @@ public sealed class AnalyticsClient : IDisposable
 
     /// <summary>Standardized short-run chart applying a named set of run tests.</summary>
     public ShortRunChartResult ShortRunStandardizedChart(double[] values, int[] groups, double[] targets,
-        RunRuleSet rules, double[]? spreads = null)
+        RunRuleSet rules, double?[]? spreads = null)
         => Call(NativeInterop.uanalytics_short_run_standardized_chart, AnalyticsJson.Default.ShortRunChartResult,
             ("values", Request.Nums("values", values)), ("groups", Request.Whole(groups)),
             ("targets", Request.Nums("targets", targets)), ("rules", Request.Rules(rules)),
@@ -301,11 +301,11 @@ public sealed class AnalyticsClient : IDisposable
     /// <param name="samples"><c>[defectives, sampleSize]</c> pairs, as for <see cref="PChart"/>.</param>
     /// <param name="groups">The group of each sample, an index into <paramref name="centers"/> when given.</param>
     /// <param name="centers">The known proportion of each group, strictly between 0 and 1, indexed by
-    /// group; <c>null</c>: estimated per group.</param>
+    /// group, <c>null</c> for a group to estimate; <c>null</c>: every group is estimated.</param>
     /// <param name="phi">The factor every standard error is scaled by: a number of at least 0 from an
     /// earlier study, or <see cref="DispersionFactor.Estimated"/> for large samples whose limits are narrower
     /// than the ordinary wander of the process; <c>null</c>: 1, no correction.</param>
-    public ShortRunAttributeChartResult ShortRunPChart(ulong[][] samples, int[] groups, double[]? centers = null,
+    public ShortRunAttributeChartResult ShortRunPChart(ulong[][] samples, int[] groups, double?[]? centers = null,
         DispersionFactor? phi = null)
         => Call(NativeInterop.uanalytics_short_run_p_chart, AnalyticsJson.Default.ShortRunAttributeChartResult,
             ("samples", Request.Counts(samples)), ("groups", Request.Whole(groups)),
@@ -318,12 +318,12 @@ public sealed class AnalyticsClient : IDisposable
     /// </summary>
     /// <param name="samples"><c>[defects, units]</c> pairs, as for <see cref="UChart"/>.</param>
     /// <param name="groups">The group of each sample, an index into <paramref name="centers"/> when given.</param>
-    /// <param name="centers">The known rate of each group (greater than 0), indexed by group;
-    /// <c>null</c>: estimated per group.</param>
+    /// <param name="centers">The known rate of each group (greater than 0), indexed by group, <c>null</c>
+    /// for a group to estimate; <c>null</c>: every group is estimated.</param>
     /// <param name="phi">The factor every standard error is scaled by: a number of at least 0 from an
     /// earlier study, or <see cref="DispersionFactor.Estimated"/> for large samples whose limits are narrower
     /// than the ordinary wander of the process; <c>null</c>: 1, no correction.</param>
-    public ShortRunAttributeChartResult ShortRunUChart(double[][] samples, int[] groups, double[]? centers = null,
+    public ShortRunAttributeChartResult ShortRunUChart(double[][] samples, int[] groups, double?[]? centers = null,
         DispersionFactor? phi = null)
         => Call(NativeInterop.uanalytics_short_run_u_chart, AnalyticsJson.Default.ShortRunAttributeChartResult,
             ("samples", Request.Rows("samples", samples)), ("groups", Request.Whole(groups)),

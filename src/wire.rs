@@ -166,6 +166,37 @@ pub(crate) fn named<T: Copy>(
         })
 }
 
+/// Refuses an `options` object that is not an object, or holds a field the
+/// function does not take.
+#[cfg(feature = "wasm")]
+pub(crate) fn check_option_keys(
+    options: &serde_json::Value,
+    allowed: &[&'static str],
+) -> Result<(), WireError> {
+    let malformed = |at: &str, message: String| {
+        Err(WireError::new(code::MALFORMED_INPUT, None, message).about(at.to_string()))
+    };
+    if options.is_null() {
+        return Ok(());
+    }
+    let Some(map) = options.as_object() else {
+        return malformed("options", "options: expected an object".to_string());
+    };
+    match map.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(key) => {
+            let names: Vec<String> = allowed.iter().map(|n| format!("`{n}`")).collect();
+            malformed(
+                key,
+                format!(
+                    "options: {key}: unknown field `{key}`, expected {}",
+                    names.join(" or ")
+                ),
+            )
+        }
+        None => Ok(()),
+    }
+}
+
 /// Parse an optional `{ rules }` options object into a rule set.
 ///
 /// `rules` is the name of a set (`"shewhart"`, `"western_electric"`,
@@ -7849,6 +7880,10 @@ pub(crate) mod short_run {
         /// The spread used for each group; `null` for a group no observation
         /// names. Empty for a deviation chart, whose spread is shared.
         pub(crate) group_spreads: Vec<Option<f64>>,
+        /// Whether the spread of each group was estimated from `values`;
+        /// `false` for a given one and for a group no observation names. Empty
+        /// for a deviation chart.
+        pub(crate) group_estimated: Vec<bool>,
         /// The plotted values with their run-test violations.
         pub(crate) i_points: Vec<ChartPointDto>,
         /// Starts at index 1: the first value has no moving range.
@@ -7868,6 +7903,9 @@ pub(crate) mod short_run {
         /// The centre line used for each group; `null` for a group no sample
         /// names.
         pub(crate) group_centers: Vec<Option<f64>>,
+        /// Whether the centre of each group was estimated from `samples`;
+        /// `false` for a given one and for a group no sample names.
+        pub(crate) group_estimated: Vec<bool>,
         /// The factor every standard error is scaled by: 1 unless `phi` was
         /// given or estimated.
         pub(crate) phi: f64,
@@ -7888,29 +7926,34 @@ pub(crate) mod short_run {
             .collect())
     }
 
-    /// An optional array of numbers named `key` in the `options` object --
-    /// `spreads` or `centers`. Absent, `undefined` and `null` all mean none.
+    /// An optional array named `key` in the `options` object -- `spreads` or
+    /// `centers`: a number for a group whose value is known, `null` for one to
+    /// estimate. Absent, `undefined` and `null` all mean none.
     #[cfg_attr(not(feature = "wasm"), allow(dead_code))]
     pub(crate) fn numbers_option(
         options: Option<&serde_json::Value>,
         key: &'static str,
-    ) -> Result<Option<Vec<f64>>, WireError> {
+    ) -> Result<Option<Vec<Option<f64>>>, WireError> {
         let malformed = |message: String| {
             WireError::new(code::MALFORMED_INPUT, None, message).about(key.to_string())
         };
         match options.and_then(|o| o.get(key)) {
             None | Some(serde_json::Value::Null) => Ok(None),
             Some(v) => {
-                let items = v
-                    .as_array()
-                    .ok_or_else(|| malformed(format!("{key}: expected an array of numbers")))?;
+                let items = v.as_array().ok_or_else(|| {
+                    malformed(format!("{key}: expected an array of numbers and nulls"))
+                })?;
                 items
                     .iter()
                     .enumerate()
                     .map(|(i, x)| {
-                        x.as_f64().ok_or_else(|| {
-                            let mut e =
-                                malformed(format!("{key}[{i}]: expected a number, got {x}"));
+                        if x.is_null() {
+                            return Ok(None);
+                        }
+                        x.as_f64().map(Some).ok_or_else(|| {
+                            let mut e = malformed(format!(
+                                "{key}[{i}]: expected a number or null, got {x}"
+                            ));
                             e.index = Some(i);
                             e
                         })
@@ -7921,25 +7964,6 @@ pub(crate) mod short_run {
         }
     }
 
-    /// Refuses an `options` object that is not an object, or holds a key the
-    /// function does not take.
-    #[cfg(feature = "wasm")]
-    fn check_option_keys(
-        options: &serde_json::Value,
-        allowed: &[&'static str],
-    ) -> Result<(), WireError> {
-        let Some(map) = options.as_object() else {
-            return Err(
-                WireError::new(code::MALFORMED_INPUT, None, "options: expected an object")
-                    .about("options"),
-            );
-        };
-        match map.keys().find(|k| !allowed.contains(&k.as_str())) {
-            Some(key) => Err(WireError::unknown_option("options", key, allowed)),
-            None => Ok(()),
-        }
-    }
-
     /// What a variables short-run chart reads from its `options`.
     #[cfg(feature = "wasm")]
     pub(crate) struct VariablesOptions {
@@ -7947,7 +7971,7 @@ pub(crate) mod short_run {
         /// The deviation chart's fixed sigma.
         pub(crate) sigma: Option<f64>,
         /// The standardized chart's known spreads.
-        pub(crate) spreads: Option<Vec<f64>>,
+        pub(crate) spreads: Option<Vec<Option<f64>>>,
     }
 
     /// The options of a variables short-run chart: `{ rules?, sigma? }` for
@@ -8012,7 +8036,7 @@ pub(crate) mod short_run {
     #[cfg(feature = "wasm")]
     #[derive(Debug, Default, PartialEq)]
     pub(crate) struct AttributesOptions {
-        pub(crate) centers: Option<Vec<f64>>,
+        pub(crate) centers: Option<Vec<Option<f64>>>,
         pub(crate) dispersion: DispersionFactor,
     }
 
@@ -8122,6 +8146,7 @@ pub(crate) mod short_run {
             mr_lcl: chart.mr_limits.lcl,
             sigma_hat: chart.sigma_hat,
             group_spreads: chart.group_spreads,
+            group_estimated: chart.group_estimated,
             i_points: point_dtos(&chart.points),
             mr_points: point_dtos(&chart.mr_points),
             in_control,
@@ -8133,13 +8158,14 @@ pub(crate) mod short_run {
         ShortRunAttributeChartDto {
             groups: chart.groups,
             group_centers: chart.group_centers,
+            group_estimated: chart.group_estimated,
             phi: chart.phi,
             points: attribute_point_dtos(&chart.points),
             in_control,
         }
     }
 
-    fn non_empty(items: &[f64], parameter: &'static str) -> Result<(), WireError> {
+    fn non_empty<T>(items: &[T], parameter: &'static str) -> Result<(), WireError> {
         if items.is_empty() {
             Err(WireError::empty_input(parameter))
         } else {
@@ -8167,11 +8193,11 @@ pub(crate) mod short_run {
         values: &[f64],
         groups: &[usize],
         targets: &[f64],
-        spreads: Option<&[f64]>,
+        spreads: Option<&[Option<f64>]>,
         rules: RuleSet,
     ) -> Result<ShortRunChartDto, WireError> {
         non_empty(targets, "targets")?;
-        let spreads = spreads.map_or(GroupStandard::Estimated, GroupStandard::Known);
+        let spreads = spreads.map_or(GroupStandard::Estimated, GroupStandard::Partly);
         standardized_chart(values, groups, targets, spreads, rules)
             .map(chart_dto)
             .map_err(|e| refusal(e, "values", "spreads"))
@@ -8182,14 +8208,14 @@ pub(crate) mod short_run {
     pub(crate) fn standardized_p_dto(
         samples: &[(u64, u64)],
         groups: &[usize],
-        centers: Option<&[f64]>,
+        centers: Option<&[Option<f64>]>,
         dispersion: DispersionFactor,
     ) -> Result<ShortRunAttributeChartDto, WireError> {
         if let Some(centers) = centers {
             non_empty(centers, "centers")?;
         }
         let (defectives, sizes): (Vec<u64>, Vec<u64>) = samples.iter().copied().unzip();
-        let centers = centers.map_or(GroupStandard::Estimated, GroupStandard::Known);
+        let centers = centers.map_or(GroupStandard::Estimated, GroupStandard::Partly);
         standardized_p_chart(&defectives, &sizes, groups, centers, dispersion)
             .map(attribute_dto)
             .map_err(|e| refusal(e, "samples", "centers"))
@@ -8200,14 +8226,14 @@ pub(crate) mod short_run {
     pub(crate) fn standardized_u_dto(
         samples: &[(u64, f64)],
         groups: &[usize],
-        centers: Option<&[f64]>,
+        centers: Option<&[Option<f64>]>,
         dispersion: DispersionFactor,
     ) -> Result<ShortRunAttributeChartDto, WireError> {
         if let Some(centers) = centers {
             non_empty(centers, "centers")?;
         }
         let (defects, units): (Vec<u64>, Vec<f64>) = samples.iter().copied().unzip();
-        let centers = centers.map_or(GroupStandard::Estimated, GroupStandard::Known);
+        let centers = centers.map_or(GroupStandard::Estimated, GroupStandard::Partly);
         standardized_u_chart(&defects, &units, groups, centers, dispersion)
             .map(attribute_dto)
             .map_err(|e| refusal(e, "samples", "centers"))
@@ -8250,9 +8276,14 @@ pub(crate) mod short_run {
         fn standardized_known_and_estimated() {
             let values = [10.2, 20.1, 10.0, 19.9, 10.1, 20.1];
             let groups = [0, 1, 0, 1, 0, 1];
-            let known =
-                standardized_dto(&values, &groups, &[10.0, 20.0], Some(&[0.2, 0.1]), rules())
-                    .unwrap();
+            let known = standardized_dto(
+                &values,
+                &groups,
+                &[10.0, 20.0],
+                Some(&[Some(0.2), Some(0.1)]),
+                rules(),
+            )
+            .unwrap();
             assert_eq!(known.scale, "standardized");
             assert_eq!((known.i_ucl, known.i_cl, known.i_lcl), (3.0, 0.0, -3.0));
             assert_eq!(known.sigma_hat, 1.0);
@@ -8275,7 +8306,7 @@ pub(crate) mod short_run {
             let p = standardized_p_dto(
                 &[(10, 100), (25, 50), (20, 100)],
                 &[0, 1, 0],
-                Some(&[0.1, 0.5]),
+                Some(&[Some(0.1), Some(0.5)]),
                 DispersionFactor::default(),
             )
             .unwrap();
@@ -8288,7 +8319,7 @@ pub(crate) mod short_run {
             let u = standardized_u_dto(
                 &[(4, 2.0), (30, 3.0)],
                 &[0, 1],
-                Some(&[2.0, 10.0]),
+                Some(&[Some(2.0), Some(10.0)]),
                 DispersionFactor::default(),
             )
             .unwrap();
@@ -8313,7 +8344,8 @@ pub(crate) mod short_run {
             assert_eq!(site(&e), ("insufficient_data", Some("values"), None));
             let e = deviation_dto(&[1.0, 2.0], &[0, 1], &t, r, Some(0.0)).unwrap_err();
             assert_eq!(site(&e), ("parameter_out_of_range", Some("sigma"), None));
-            let e = standardized_dto(&[1.0, 2.0], &[0, 1], &t, Some(&[1.0, 0.0]), r).unwrap_err();
+            let e = standardized_dto(&[1.0, 2.0], &[0, 1], &t, Some(&[Some(1.0), Some(0.0)]), r)
+                .unwrap_err();
             assert_eq!(
                 site(&e),
                 ("parameter_out_of_range", Some("spreads"), Some(1))
@@ -8329,8 +8361,13 @@ pub(crate) mod short_run {
             )
             .unwrap_err();
             assert_eq!(site(&e), ("degenerate_data", Some("values"), Some(0)));
-            let e = standardized_p_dto(&[(1, 10)], &[0], Some(&[1.0]), DispersionFactor::default())
-                .unwrap_err();
+            let e = standardized_p_dto(
+                &[(1, 10)],
+                &[0],
+                Some(&[Some(1.0)]),
+                DispersionFactor::default(),
+            )
+            .unwrap_err();
             assert_eq!(
                 site(&e),
                 ("parameter_out_of_range", Some("centers"), Some(0))
@@ -8343,9 +8380,13 @@ pub(crate) mod short_run {
             )
             .unwrap_err();
             assert_eq!(site(&e), ("defectives_exceed_sample", None, Some(0)));
-            let e =
-                standardized_u_dto(&[(1, 0.0)], &[0], Some(&[1.0]), DispersionFactor::default())
-                    .unwrap_err();
+            let e = standardized_u_dto(
+                &[(1, 0.0)],
+                &[0],
+                Some(&[Some(1.0)]),
+                DispersionFactor::default(),
+            )
+            .unwrap_err();
             assert_eq!(site(&e), ("units_not_positive", None, Some(0)));
             let e = standardized_u_dto(
                 &[(0, 1.0), (0, 1.0)],
@@ -8379,7 +8420,7 @@ pub(crate) mod short_run {
             assert_eq!(o.spreads, None);
             assert_eq!(o.rules, RuleSet::nelson());
             let o = variables_options(Some(json!({ "spreads": [0.2, 0.1] })), "spreads").unwrap();
-            assert_eq!(o.spreads, Some(vec![0.2, 0.1]));
+            assert_eq!(o.spreads, Some(vec![Some(0.2), Some(0.1)]));
             assert_eq!(o.sigma, None);
             let none = variables_options(None, "sigma").unwrap();
             assert_eq!((none.sigma, none.spreads), (None, None));
@@ -8387,17 +8428,17 @@ pub(crate) mod short_run {
             let e = variables_options(Some(json!({ "spreads": [1.0] })), "sigma")
                 .err()
                 .unwrap();
-            assert_eq!(site(&e), ("unknown_option", Some("options"), None));
+            assert_eq!(site(&e), ("malformed_input", Some("spreads"), None));
             let e = variables_options(Some(json!({ "sigma": 1.0 })), "spreads")
                 .err()
                 .unwrap();
-            assert_eq!(site(&e), ("unknown_option", Some("options"), None));
+            assert_eq!(site(&e), ("malformed_input", Some("sigma"), None));
             let e = variables_options(Some(json!([1])), "sigma").err().unwrap();
             assert_eq!(site(&e), ("malformed_input", Some("options"), None));
             assert_eq!(
                 attributes_options(Some(json!({ "centers": [0.1], "phi": 1.5 }))).unwrap(),
                 AttributesOptions {
-                    centers: Some(vec![0.1]),
+                    centers: Some(vec![Some(0.1)]),
                     dispersion: DispersionFactor::Known(1.5),
                 }
             );
@@ -8415,7 +8456,7 @@ pub(crate) mod short_run {
             let e = attributes_options(Some(json!({ "rules": "nelson" })))
                 .err()
                 .unwrap();
-            assert_eq!(site(&e), ("unknown_option", Some("options"), None));
+            assert_eq!(site(&e), ("malformed_input", Some("rules"), None));
         }
 
         #[test]
@@ -8435,8 +8476,8 @@ pub(crate) mod short_run {
                 None
             );
             assert_eq!(
-                numbers_option(Some(&json!({ "spreads": [1, 2.5] })), "spreads").unwrap(),
-                Some(vec![1.0, 2.5])
+                numbers_option(Some(&json!({ "spreads": [1, 2.5, null] })), "spreads").unwrap(),
+                Some(vec![Some(1.0), Some(2.5), None])
             );
             let e = numbers_option(Some(&json!({ "spreads": [1, "x"] })), "spreads").unwrap_err();
             assert_eq!(site(&e), ("malformed_input", Some("spreads"), Some(1)));

@@ -407,4 +407,14 @@ const narrow = refusal(() => m.counter_stalls(tenDays, tenDays, { window: 1 }))
 ok(narrow && narrow.code === 'parameter_out_of_range' && narrow.parameter === 'window' && narrow.min === 2,
   `a window of one: ${narrow ? narrow.code : 'no error'}`)
 
+// A chart option nobody takes is refused at its name, and a null standard has that one group estimated.
+for (const f of [() => m.imr_chart([1, 2, 4], { rulez: 'nelson' }), () => m.xbar_r_chart([[1, 2], [2, 4]], { rulez: 'nelson' }),
+  () => m.xbar_s_chart([[1, 2], [2, 4]], { rulez: 'nelson' }), () => m.run_rules([1, 2], { ucl: 3, cl: 1, lcl: 0 }, { rulez: 'nelson' }),
+  () => m.short_run_p_chart([[3, 50], [5, 50]], [0, 0], { rulez: 'nelson' })]) {
+  const e3 = refusal(f)
+  ok(e3 && e3.code === 'malformed_input' && e3.parameter === 'rulez', `an unknown chart option: ${e3 ? e3.code + ' ' + e3.parameter : 'no error'}`)
+}
+const partly = m.short_run_p_chart([[3, 50], [25, 50], [5, 50]], [0, 1, 0], { centers: [null, 0.5] })
+ok(partly.group_centers.join() === '0.08,0.5' && partly.group_estimated.join() === 'true,false', `partly known centres ${JSON.stringify(partly)}`)
+
 console.log(`binding behaviour gate: ok (${checks} checks)`)

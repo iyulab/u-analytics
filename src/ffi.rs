@@ -329,7 +329,8 @@ struct ShortRunDeviationRequest {
 }
 
 /// `{ "values", "groups", "targets", "rules"?, "spreads"? }` for the
-/// standardized short-run chart; `spreads` is the known spread of each group.
+/// standardized short-run chart; `spreads` is the known spread of each
+/// group, `null` for one to estimate.
 #[cfg(feature = "ffi")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -340,12 +341,12 @@ struct ShortRunStandardizedRequest {
     #[serde(default)]
     rules: Option<serde_json::Value>,
     #[serde(default)]
-    spreads: Option<Vec<f64>>,
+    spreads: Option<Vec<Option<f64>>>,
 }
 
 /// `{ "samples", "groups", "centers"?, "phi"? }` for the standardized P and U
 /// short-run charts; `samples` as for the P and U charts, `centers` the known
-/// centre line of each group, `phi` a number or `"estimate"`.
+/// centre line of each group (`null`: estimated), `phi` a number or `"estimate"`.
 #[cfg(feature = "ffi")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -353,7 +354,7 @@ struct ShortRunAttributeRequest {
     samples: serde_json::Value,
     groups: serde_json::Value,
     #[serde(default)]
-    centers: Option<Vec<f64>>,
+    centers: Option<Vec<Option<f64>>>,
     #[serde(default)]
     phi: Option<serde_json::Value>,
 }

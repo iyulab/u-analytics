@@ -560,8 +560,9 @@ pub fn short_run_deviation_chart(
 ///
 /// # Options (optional fourth argument)
 ///
-/// `{ rules?: RuleSetName | RunRule[], spreads?: number[] }` -- `spreads`: the
-/// known spread (> 0) of each group, indexed like `targets`.
+/// `{ rules?: RuleSetName | RunRule[], spreads?: (number | null)[] }` --
+/// `spreads`: the known spread (> 0) of each group, indexed like `targets`,
+/// `null` for a group whose spread is to be estimated.
 ///
 /// # Errors
 ///
@@ -575,7 +576,7 @@ pub fn short_run_deviation_chart(
 ///
 /// As [`short_run_deviation_chart`], with `scale` `"standardized"`, `sigma_hat`
 /// 1 and `group_spreads` the spread used for each group (`null` for a group no
-/// observation names).
+/// observation names), `group_estimated` whether it was estimated.
 #[wasm_bindgen(unchecked_return_type = "ShortRunChartDto")]
 pub fn short_run_standardized_chart(
     #[wasm_bindgen(unchecked_param_type = "number[] | Float64Array")] values: JsValue,
@@ -605,8 +606,8 @@ pub fn short_run_standardized_chart(
 ///
 /// # Options (optional third argument)
 ///
-/// - `centers?: number[]` -- the known proportion of each group, each strictly
-///   between 0 and 1, indexed by group. Omitted: estimated per group as its
+/// - `centers?: (number | null)[]` -- the known proportion of each group, each
+///   strictly between 0 and 1, indexed by group. `null`, or the option omitted: estimated as the group's
 ///   total defectives over its total inspected (at least 2 samples per group).
 /// - `phi?: number | "estimate"` -- the factor every standard error is scaled
 ///   by, one for all groups. Omitted: 1. `"estimate"`: the mean moving range of
@@ -661,7 +662,7 @@ pub fn short_run_p_chart(
 ///
 /// # Options (optional third argument)
 ///
-/// - `centers?: number[]` -- the known rate of each group (> 0), indexed by
+/// - `centers?: (number | null)[]` -- the known rate (`null`: estimated) of each group (> 0), indexed by
 ///   group. Omitted: estimated per group as its total defects over its total
 ///   units (at least 2 samples per group).
 /// - `phi?: number | "estimate"` -- as for [`short_run_p_chart`].
@@ -981,13 +982,13 @@ export interface LaneyUChartOptions {
 export interface ShortRunDeviationOptions extends RuleOptions {
     sigma?: number | null;
 }
-/** The options of `short_run_standardized_chart`: the run tests, and the known spread (> 0) of each group, indexed like `targets`. Omitted or `null`: estimated per group. */
+/** The options of `short_run_standardized_chart`: the run tests, and the known spread (> 0) of each group, indexed like `targets`, `null` for a group to estimate. Omitted or `null`: estimated for every group. */
 export interface ShortRunStandardizedOptions extends RuleOptions {
-    spreads?: number[] | null;
+    spreads?: (number | null)[] | null;
 }
-/** The options of `short_run_p_chart` and `short_run_u_chart`: the known centre line of each group (a proportion strictly between 0 and 1, a rate above 0), indexed by group, omitted or `null`: estimated per group; and the factor every standard error is scaled by, a number of at least 0 or `"estimate"`, omitted or `null`: 1. */
+/** The options of `short_run_p_chart` and `short_run_u_chart`: the known centre line of each group (a proportion strictly between 0 and 1, a rate above 0), indexed by group, `null` for a group to estimate, omitted or `null`: estimated for every group; and the factor every standard error is scaled by, a number of at least 0 or `"estimate"`, omitted or `null`: 1. */
 export interface ShortRunAttributeOptions {
-    centers?: number[] | null;
+    centers?: (number | null)[] | null;
     phi?: number | "estimate" | null;
 }
 "#;
@@ -1005,7 +1006,9 @@ export interface ShortRunAttributeOptions {
 fn rules_option(options: Option<JsValue>) -> Result<crate::spc::RuleSet, JsValue> {
     match options {
         Some(o) if !o.is_undefined() && !o.is_null() => {
-            rules_from_json(Some(from_js(o, Arg::Request("options"))?)).map_err(js_err)
+            let value: serde_json::Value = from_js(o, Arg::Request("options"))?;
+            crate::wire::check_option_keys(&value, &["rules"]).map_err(js_err)?;
+            rules_from_json(Some(value)).map_err(js_err)
         }
         _ => Ok(crate::spc::RuleSet::default()),
     }
@@ -1017,6 +1020,7 @@ fn chart_options(options: Option<JsValue>) -> Result<(crate::spc::RuleSet, Optio
     match options {
         Some(o) if !o.is_undefined() && !o.is_null() => {
             let value: serde_json::Value = from_js(o, Arg::Request("options"))?;
+            crate::wire::check_option_keys(&value, &["rules", "sigma"]).map_err(js_err)?;
             let sigma = crate::wire::sigma_from_json(Some(&value)).map_err(js_err)?;
             let rules = rules_from_json(Some(value)).map_err(js_err)?;
             Ok((rules, sigma))
@@ -4716,7 +4720,7 @@ mod card_schema {
             "description": description,
             "type": ["object", "null"],
             "properties": {
-                "centers": { "anyOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "null" }] },
+                "centers": { "anyOf": [{ "type": "array", "items": { "type": ["number", "null"] } }, { "type": "null" }] },
                 "phi": { "anyOf": [
                     { "type": "number", "minimum": 0 },
                     crate::engine_card::string_enum(
@@ -4786,7 +4790,7 @@ mod engine_card_tests {
             s.of::<ImrChartDto>(),
         );
         let groups = || arg("groups", s.of::<Vec<u64>>());
-        let per_group = serde_json::json!({ "anyOf": [{ "type": "array", "items": { "type": "number" } }, { "type": "null" }] });
+        let per_group = serde_json::json!({ "anyOf": [{ "type": "array", "items": { "type": ["number", "null"] } }, { "type": "null" }] });
         s.op(
             "short_run_deviation_chart",
             vec![
@@ -4815,7 +4819,7 @@ mod engine_card_tests {
                     card_schema::rules_and(
                         "spreads",
                         per_group.clone(),
-                        "The run tests, and the known spread of each group; omitted, estimated per group.",
+                        "The run tests, and the known spread of each group, null for one to estimate; omitted, estimated for every group.",
                     ),
                 ),
             ],
@@ -4830,7 +4834,7 @@ mod engine_card_tests {
                     optional(
                         "options",
                         card_schema::centers_option(
-                            "The known centre line of each group, omitted: estimated per group; and the factor every standard error is scaled by, omitted: 1.",
+                            "The known centre line of each group, null for one to estimate, omitted: estimated for every group; and the factor every standard error is scaled by, omitted: 1.",
                         ),
                     ),
                 ],

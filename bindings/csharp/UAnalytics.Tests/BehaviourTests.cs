@@ -617,6 +617,11 @@ public class BehaviourTests
         Assert.True(p.Points[2].OutOfControl);
         Assert.False(p.InControl);
         Assert.Equal([0.1, 0.5], p.GroupCenters);
+
+        // A centre for one group, the other estimated.
+        var some = _client.ShortRunPChart([[3, 50], [25, 50], [5, 50]], [0, 1, 0], [null, 0.5]);
+        Assert.Equal([0.08, 0.5], some.GroupCenters);
+        Assert.Equal([true, false], some.GroupEstimated);
     }
 
     [Fact]

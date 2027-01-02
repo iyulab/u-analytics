@@ -21,6 +21,10 @@ The .NET client is `UAnalytics` 0.35.0.
   is on, and its threshold may be 0.
   - Rust: `first_passage` of `SesResult`, `HoltResult` and `HoltWintersResult` takes a `PassageOf` after the horizon, and `FirstPassage` has `of`.
   - .NET: `Crossing` and `FirstPassage` start with a `PassageOf`.
+- **Breaking**: `xbar_r_chart`, `xbar_s_chart`, `imr_chart` and `run_rules` refuse an `options` field they do not take (`malformed_input`, at the
+  field), as the other functions do. WebAssembly only: a misspelt `rules` or `sigma` was ignored and the chart drawn without it. The four short-run
+  charts, which refused it as `unknown_option` at `options`, say the same.
+- **Breaking** (.NET): `spreads` and `centers` of the short-run charts are `double?[]`, and their results have `GroupEstimated`.
 - **Breaking** (Rust): `CounterError` has the variant `TooSmall`, for a setting of `counter_stalls` below its least value.
 - `mann_kendall_test` takes O(n log n) time and O(n) memory in place of O(n² log n) and O(n²): it no longer lists every pair of points.
   The statistic is the same integer; Sen's slope is the same to rounding.
@@ -36,6 +40,8 @@ The .NET client is `UAnalytics` 0.35.0.
 - `counter_stalls` (`counter::counter_stalls`, C ABI `uanalytics_counter_stalls`, .NET `CounterStalls`): the stretches in which a cumulative
   counter stood still though it usually advances, with what is missing and how far the next step made up for it, so that a late reading is told
   from a counter that stopped.
+- Short-run charts with a standard for some groups: a `null` in `spreads` or `centers` (Rust: `GroupStandard::Partly`) has that group estimated from
+  its own samples and the others taken as given. `group_estimated` in the result says which were.
 - The documentation of `cusum` and `ewma` says that their run lengths are for normal data, and what they are for counts.
 - `exponential_smoothing` takes `method: "ets"`: it chooses among no trend, a trend and a damped trend, without a season and, given a `period`,
   with one, by the small-sample Akaike criterion, and estimates the initial states together with the constants. The result has the `form` chosen

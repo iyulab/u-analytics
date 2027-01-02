@@ -86,8 +86,59 @@ pub enum GroupStandard<'a> {
     /// Known per group, indexed by group: a spread from an earlier study, or a
     /// proportion or rate the group is run to.
     Known(&'a [f64]),
+    /// Known for the groups with an entry and estimated, each from its own
+    /// observations, for those with `None`: a run of parts with a studied value
+    /// and parts made for the first time.
+    Partly(&'a [Option<f64>]),
     /// Estimated from the observations of each group.
     Estimated,
+}
+
+impl GroupStandard<'_> {
+    /// The number of groups it names, or `None` when it names none.
+    fn len(&self) -> Option<usize> {
+        match self {
+            Self::Known(known) => Some(known.len()),
+            Self::Partly(known) => Some(known.len()),
+            Self::Estimated => None,
+        }
+    }
+
+    /// The known value of each of `n_groups` groups, `None` where it is to be
+    /// estimated.
+    fn per_group(
+        &self,
+        n_groups: usize,
+        parameter: &'static str,
+    ) -> Result<Vec<Option<f64>>, ShortRunError> {
+        match self.len() {
+            Some(got) if got != n_groups => Err(ShortRunError::LengthMismatch {
+                parameter,
+                expected: n_groups,
+                got,
+            }),
+            _ => Ok(match self {
+                Self::Known(known) => known.iter().copied().map(Some).collect(),
+                Self::Partly(known) => known.to_vec(),
+                Self::Estimated => vec![None; n_groups],
+            }),
+        }
+    }
+}
+
+/// Which groups are named by an observation, and which of those have no known
+/// value and so an estimated one.
+fn used_and_estimated(groups: &[usize], known: &[Option<f64>]) -> (Vec<bool>, Vec<bool>) {
+    let mut used = vec![false; known.len()];
+    for &g in groups {
+        used[g] = true;
+    }
+    let estimated = used
+        .iter()
+        .zip(known)
+        .map(|(&used, known)| used && known.is_none())
+        .collect();
+    (used, estimated)
 }
 
 /// The factor φ an attributes short-run chart scales its standard errors by,
@@ -261,6 +312,10 @@ pub struct ShortRunChart {
     /// Spread used for each group (`None` for a group no observation names).
     /// Empty for a deviation chart, whose spread is shared.
     pub group_spreads: Vec<Option<f64>>,
+    /// Whether the spread of each group was estimated from the observations
+    /// charted (`false` for a known one and for a group no observation names).
+    /// Empty for a deviation chart.
+    pub group_estimated: Vec<bool>,
 }
 
 impl ShortRunChart {
@@ -283,6 +338,9 @@ pub struct ShortRunAttributeChart {
     pub groups: Vec<usize>,
     /// Centre line used for each group (`None` for a group no sample names).
     pub group_centers: Vec<Option<f64>>,
+    /// Whether the centre of each group was estimated from the samples charted
+    /// (`false` for a known one and for a group no sample names).
+    pub group_estimated: Vec<bool>,
     /// The dispersion factor every standard error is scaled by: 1 without a
     /// correction, else the known or estimated [`DispersionFactor`].
     pub phi: f64,
@@ -335,12 +393,16 @@ fn check_groups(groups: &[usize], n_groups: usize) -> Result<(), ShortRunError> 
     }
 }
 
-/// Spread of each group from the moving ranges of its own successive values.
-fn estimate_spreads(
+/// Spread of each group: the known one, or from the moving ranges of the
+/// group's own successive values where `estimated`.
+fn resolve_spreads(
     values: &[f64],
     groups: &[usize],
-    n_groups: usize,
+    known: &[Option<f64>],
+    used: &[bool],
+    estimated: &[bool],
 ) -> Result<Vec<Option<f64>>, ShortRunError> {
+    let n_groups = known.len();
     let mut last: Vec<Option<f64>> = vec![None; n_groups];
     let mut range_sum = vec![0.0_f64; n_groups];
     let mut count = vec![0_usize; n_groups];
@@ -353,7 +415,7 @@ fn estimate_spreads(
     }
     (0..n_groups)
         .map(|g| match count[g] {
-            0 => Ok(None),
+            _ if !estimated[g] => Ok(known[g].filter(|_| used[g])),
             n if n < MIN_GROUP_OBSERVATIONS => Err(ShortRunError::TooFew {
                 group: Some(g),
                 min: MIN_GROUP_OBSERVATIONS,
@@ -378,7 +440,7 @@ fn imr_of(
     sigma: Option<f64>,
     scale: ShortRunScale,
     groups: &[usize],
-    group_spreads: Vec<Option<f64>>,
+    (group_spreads, group_estimated): (Vec<Option<f64>>, Vec<bool>),
 ) -> Result<ShortRunChart, ShortRunError> {
     if transformed.len() < 2 {
         return Err(ShortRunError::TooFew {
@@ -410,6 +472,7 @@ fn imr_of(
         mr_points: chart.mr_points().to_vec(),
         sigma_hat: chart.sigma_hat().expect("two observations give limits"),
         group_spreads,
+        group_estimated,
     })
 }
 
@@ -460,7 +523,7 @@ pub fn deviation_chart(
         sigma,
         ShortRunScale::Deviation,
         groups,
-        Vec::new(),
+        (Vec::new(), Vec::new()),
     )
 }
 
@@ -468,7 +531,8 @@ pub fn deviation_chart(
 /// one I-MR chart centred at 0 with sigma 1, so the individuals limits are
 /// ±3.
 ///
-/// `spreads` is [`GroupStandard::Known`] (a spread per group) or
+/// `spreads` is [`GroupStandard::Known`] (a spread per group),
+/// [`GroupStandard::Partly`] (for some groups) or
 /// [`GroupStandard::Estimated`] as `MR-bar / d2` over the moving ranges of
 /// *that group's own* successive values in the order given (a range across two
 /// groups measures the distance between targets and is never used; a group
@@ -480,7 +544,7 @@ pub fn deviation_chart(
 ///
 /// [`ShortRunError`] for the conditions of [`deviation_chart`], a known spread
 /// that is not finite and positive, a group with fewer than
-/// [`MIN_GROUP_OBSERVATIONS`] observations when spreads are estimated, or a
+/// [`MIN_GROUP_OBSERVATIONS`] observations whose spread is estimated, or such a
 /// group whose successive values are all equal.
 ///
 /// # Examples
@@ -511,35 +575,19 @@ pub fn standardized_chart(
     rules: RuleSet,
 ) -> Result<ShortRunChart, ShortRunError> {
     let n_groups = check_input(values, groups, targets)?;
-    let group_spreads: Vec<Option<f64>> = match spreads {
-        GroupStandard::Known(known) => {
-            if known.len() != n_groups {
-                return Err(ShortRunError::LengthMismatch {
-                    parameter: "spreads",
-                    expected: n_groups,
-                    got: known.len(),
+    let known = spreads.per_group(n_groups, "spreads")?;
+    for (group, spread) in known.iter().enumerate() {
+        if let Some(s) = *spread {
+            if !(s.is_finite() && s > 0.0) {
+                return Err(ShortRunError::InvalidStandard {
+                    group: Some(group),
+                    error: ControlChartError::rate_standard("spreads", s),
                 });
             }
-            for (group, &s) in known.iter().enumerate() {
-                if !(s.is_finite() && s > 0.0) {
-                    return Err(ShortRunError::InvalidStandard {
-                        group: Some(group),
-                        error: ControlChartError::rate_standard("spreads", s),
-                    });
-                }
-            }
-            let mut used = vec![false; n_groups];
-            for &g in groups {
-                used[g] = true;
-            }
-            known
-                .iter()
-                .zip(used)
-                .map(|(&s, used)| used.then_some(s))
-                .collect()
         }
-        GroupStandard::Estimated => estimate_spreads(values, groups, n_groups)?,
-    };
+    }
+    let (used, estimated) = used_and_estimated(groups, &known);
+    let group_spreads = resolve_spreads(values, groups, &known, &used, &estimated)?;
     let z: Vec<f64> = values
         .iter()
         .zip(groups)
@@ -554,12 +602,13 @@ pub fn standardized_chart(
         Some(1.0),
         ShortRunScale::Standardized,
         groups,
-        group_spreads,
+        (group_spreads, estimated),
     )
 }
 
-/// Resolves the per-group centres of an attributes chart. `observed` is each
-/// group's `(events, exposure)` totals.
+/// Resolves the per-group centres of an attributes chart, with which of them
+/// were estimated. `totals` is each group's `(events, exposure)`.
+#[allow(clippy::type_complexity)]
 fn resolve_centers(
     centers: GroupStandard<'_>,
     groups: &[usize],
@@ -568,56 +617,41 @@ fn resolve_centers(
     counts: &[usize],
     check: fn(f64, &'static str) -> Result<f64, ControlChartError>,
     parameter: &'static str,
-) -> Result<Vec<Option<f64>>, ShortRunError> {
-    let mut used = vec![false; n_groups];
-    for &g in groups {
-        used[g] = true;
+) -> Result<(Vec<Option<f64>>, Vec<bool>), ShortRunError> {
+    let known = centers.per_group(n_groups, "centers")?;
+    for (group, center) in known.iter().enumerate() {
+        if let Some(c) = *center {
+            check(c, parameter).map_err(|error| ShortRunError::InvalidStandard {
+                group: Some(group),
+                error,
+            })?;
+        }
     }
-    match centers {
-        GroupStandard::Known(known) => {
-            if known.len() != n_groups {
-                return Err(ShortRunError::LengthMismatch {
-                    parameter: "centers",
-                    expected: n_groups,
-                    got: known.len(),
+    let (used, estimated) = used_and_estimated(groups, &known);
+    let centers = (0..n_groups)
+        .map(|g| {
+            if !estimated[g] {
+                return Ok(known[g].filter(|_| used[g]));
+            }
+            if counts[g] < MIN_GROUP_SAMPLES {
+                return Err(ShortRunError::TooFew {
+                    group: Some(g),
+                    min: MIN_GROUP_SAMPLES,
+                    got: counts[g],
                 });
             }
-            for (group, &c) in known.iter().enumerate() {
-                check(c, parameter).map_err(|error| ShortRunError::InvalidStandard {
-                    group: Some(group),
-                    error,
-                })?;
+            let (events, exposure) = totals[g];
+            let center = events / exposure;
+            // A group with no events at all (or, for a proportion, all
+            // events) has centre 0 (or 1) and so no standard error.
+            if center > 0.0 {
+                Ok(Some(center))
+            } else {
+                Err(ShortRunError::Degenerate { group: Some(g) })
             }
-            Ok(known
-                .iter()
-                .zip(used)
-                .map(|(&c, used)| used.then_some(c))
-                .collect())
-        }
-        GroupStandard::Estimated => (0..n_groups)
-            .map(|g| {
-                if !used[g] {
-                    return Ok(None);
-                }
-                if counts[g] < MIN_GROUP_SAMPLES {
-                    return Err(ShortRunError::TooFew {
-                        group: Some(g),
-                        min: MIN_GROUP_SAMPLES,
-                        got: counts[g],
-                    });
-                }
-                let (events, exposure) = totals[g];
-                let center = events / exposure;
-                // A group with no events at all (or, for a proportion, all
-                // events) has centre 0 (or 1) and so no standard error.
-                if center > 0.0 {
-                    Ok(Some(center))
-                } else {
-                    Err(ShortRunError::Degenerate { group: Some(g) })
-                }
-            })
-            .collect(),
-    }
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((centers, estimated))
 }
 
 /// φ of an attributes chart. `rows` are `(value, centre, standard error)`.
@@ -666,7 +700,7 @@ fn resolve_dispersion(
 fn attribute_chart(
     rows: &[(f64, f64, f64)],
     groups: &[usize],
-    group_centers: Vec<Option<f64>>,
+    (group_centers, group_estimated): (Vec<Option<f64>>, Vec<bool>),
     dispersion: DispersionFactor,
 ) -> Result<ShortRunAttributeChart, ShortRunError> {
     let phi = resolve_dispersion(dispersion, rows, groups, group_centers.len())?;
@@ -678,6 +712,7 @@ fn attribute_chart(
     Ok(ShortRunAttributeChart {
         groups: groups.to_vec(),
         group_centers,
+        group_estimated,
         phi,
         points,
     })
@@ -687,8 +722,8 @@ fn attribute_chart(
 /// defective of its own group, `z = (p − p̄ᵍ) / sqrt(p̄ᵍ (1 − p̄ᵍ) / n)`.
 ///
 /// `defectives[i]` of `sample_sizes[i]` belong to group `groups[i]`. Centres
-/// are [`GroupStandard::Known`] (each strictly between 0 and 1) or
-/// [`GroupStandard::Estimated`] as the group's total defectives over its total
+/// are [`GroupStandard::Known`] (each strictly between 0 and 1),
+/// [`GroupStandard::Partly`] or [`GroupStandard::Estimated`] as the group's total defectives over its total
 /// inspected (at least [`MIN_GROUP_SAMPLES`] samples). `dispersion` is the
 /// factor φ every standard error is scaled by ([`DispersionFactor::default`]:
 /// 1, no correction). Limits on the original scale are `p̄ᵍ ± 3 φ σ` (lower
@@ -726,10 +761,9 @@ pub fn standardized_p_chart(
     centers: GroupStandard<'_>,
     dispersion: DispersionFactor,
 ) -> Result<ShortRunAttributeChart, ShortRunError> {
-    let n_groups = match centers {
-        GroupStandard::Known(known) => known.len(),
-        GroupStandard::Estimated => groups.iter().map(|&g| g + 1).max().unwrap_or(0),
-    };
+    let n_groups = centers
+        .len()
+        .unwrap_or_else(|| groups.iter().map(|&g| g + 1).max().unwrap_or(0));
     for (parameter, len) in [
         ("sample_sizes", sample_sizes.len()),
         ("groups", groups.len()),
@@ -751,7 +785,7 @@ pub fn standardized_p_chart(
         totals[g].1 += n as f64;
         counts[g] += 1;
     }
-    let group_centers = resolve_centers(
+    let (group_centers, estimated) = resolve_centers(
         centers,
         groups,
         n_groups,
@@ -777,14 +811,14 @@ pub fn standardized_p_chart(
             (d as f64 / n as f64, center, sigma)
         })
         .collect();
-    attribute_chart(&rows, groups, group_centers, dispersion)
+    attribute_chart(&rows, groups, (group_centers, estimated), dispersion)
 }
 
 /// Standardized U chart: each sample's defect rate against the rate of its own
 /// group, `z = (u − ūᵍ) / sqrt(ūᵍ / a)` for `a` units inspected.
 ///
 /// `defects[i]` over `units[i]` belong to group `groups[i]`. Centres are
-/// [`GroupStandard::Known`] (each positive) or [`GroupStandard::Estimated`] as
+/// [`GroupStandard::Known`] (each positive), [`GroupStandard::Partly`] or [`GroupStandard::Estimated`] as
 /// the group's total defects over its total units (at least
 /// [`MIN_GROUP_SAMPLES`] samples). Limits on the original scale are
 /// `ūᵍ ± 3 φ σ` (lower clamped at 0), on the `z` scale ±3, with `dispersion`
@@ -820,10 +854,9 @@ pub fn standardized_u_chart(
     centers: GroupStandard<'_>,
     dispersion: DispersionFactor,
 ) -> Result<ShortRunAttributeChart, ShortRunError> {
-    let n_groups = match centers {
-        GroupStandard::Known(known) => known.len(),
-        GroupStandard::Estimated => groups.iter().map(|&g| g + 1).max().unwrap_or(0),
-    };
+    let n_groups = centers
+        .len()
+        .unwrap_or_else(|| groups.iter().map(|&g| g + 1).max().unwrap_or(0));
     for (parameter, len) in [("units", units.len()), ("groups", groups.len())] {
         if len != defects.len() {
             return Err(ShortRunError::LengthMismatch {
@@ -842,7 +875,7 @@ pub fn standardized_u_chart(
         totals[g].1 += a;
         counts[g] += 1;
     }
-    let group_centers = resolve_centers(
+    let (group_centers, estimated) = resolve_centers(
         centers,
         groups,
         n_groups,
@@ -861,7 +894,7 @@ pub fn standardized_u_chart(
             (d as f64 / a, center, sigma)
         })
         .collect();
-    attribute_chart(&rows, groups, group_centers, dispersion)
+    attribute_chart(&rows, groups, (group_centers, estimated), dispersion)
 }
 
 #[cfg(test)]
@@ -1567,6 +1600,81 @@ mod tests {
             )
             .expect_err("nothing moves"),
             ShortRunError::Degenerate { group: None }
+        );
+    }
+
+    /// A group with a known value keeps it and the others get the value they
+    /// get when every group is estimated.
+    #[test]
+    fn a_standard_known_for_some_groups_estimates_the_others() {
+        let values = [10.0, 20.0, 10.2, 20.4, 10.1, 20.2];
+        let groups = [0, 1, 0, 1, 0, 1];
+        let targets = [10.0, 20.0, 30.0];
+        let run = |s| standardized_chart(&values, &groups, &targets, s, RuleSet::default());
+        let all = run(GroupStandard::Estimated).expect("estimated");
+        let some = run(GroupStandard::Partly(&[Some(0.3), None, None])).expect("partly");
+        assert_eq!(some.group_spreads, [Some(0.3), all.group_spreads[1], None]);
+        assert_eq!(some.group_estimated, [false, true, false]);
+        assert_eq!(all.group_estimated, [true, true, false]);
+        let known = run(GroupStandard::Known(&[0.3, 0.2, 0.1])).expect("known");
+        assert_eq!(known.group_spreads, [Some(0.3), Some(0.2), None]);
+        assert_eq!(known.group_estimated, [false; 3]);
+
+        let phi = DispersionFactor::default();
+        let p = |c| standardized_p_chart(&[3, 30, 5, 20], &[50; 4], &[0, 1, 0, 1], c, phi);
+        let chart = p(GroupStandard::Partly(&[None, Some(0.5)])).expect("partly");
+        assert_eq!(chart.group_centers, [Some(0.08), Some(0.5)]);
+        assert_eq!(chart.group_estimated, [true, false]);
+        let units = [1.0, 2.0, 1.0];
+        let u = |c| standardized_u_chart(&[4, 9, 6], &units, &[0, 1, 0], c, phi);
+        let chart = u(GroupStandard::Partly(&[None, Some(4.0)])).expect("partly");
+        assert_eq!(chart.group_centers, [Some(5.0), Some(4.0)]);
+    }
+
+    /// What is too little to estimate from is refused for the groups that are
+    /// estimated, and only for them; a known value is checked as before.
+    #[test]
+    fn only_the_estimated_groups_need_data() {
+        let phi = DispersionFactor::default();
+        let p = |c| standardized_p_chart(&[3, 30, 5], &[50; 3], &[0, 1, 0], c, phi);
+        assert!(p(GroupStandard::Partly(&[None, Some(0.5)])).is_ok());
+        assert_eq!(
+            p(GroupStandard::Partly(&[Some(0.1), None])).expect_err("one sample"),
+            ShortRunError::TooFew {
+                group: Some(1),
+                min: MIN_GROUP_SAMPLES,
+                got: 1
+            }
+        );
+        assert!(matches!(
+            p(GroupStandard::Partly(&[None, Some(1.0)])),
+            Err(ShortRunError::InvalidStandard { group: Some(1), .. })
+        ));
+        assert!(matches!(
+            p(GroupStandard::Partly(&[None, Some(0.5), None])),
+            Ok(ShortRunAttributeChart { .. })
+        ));
+        let z = |s| {
+            standardized_chart(
+                &[1.0, 5.0, 5.0, 5.0],
+                &[0, 1, 1, 1],
+                &[1.0, 5.0],
+                s,
+                RuleSet::default(),
+            )
+        };
+        assert!(z(GroupStandard::Partly(&[Some(1.0), Some(1.0)])).is_ok());
+        assert_eq!(
+            z(GroupStandard::Partly(&[Some(1.0), None])).expect_err("all equal"),
+            ShortRunError::Degenerate { group: Some(1) }
+        );
+        assert_eq!(
+            z(GroupStandard::Partly(&[None])).expect_err("one entry"),
+            ShortRunError::LengthMismatch {
+                parameter: "spreads",
+                expected: 2,
+                got: 1
+            }
         );
     }
 }

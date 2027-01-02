@@ -3699,6 +3699,13 @@
           },
           "type": "array"
         },
+        "group_estimated": {
+          "description": "Whether the centre of each group was estimated from `samples`;\n`false` for a given one and for a group no sample names.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
         "groups": {
           "description": "The group of each sample, in the order given.",
           "items": {
@@ -3727,6 +3734,7 @@
       "required": [
         "groups",
         "group_centers",
+        "group_estimated",
         "phi",
         "points",
         "in_control"
@@ -3736,6 +3744,13 @@
     "ShortRunChartDto": {
       "description": "A variables short-run chart: an individuals-and-moving-range chart of\nthe transformed values, centred at 0.",
       "properties": {
+        "group_estimated": {
+          "description": "Whether the spread of each group was estimated from `values`;\n`false` for a given one and for a group no observation names. Empty\nfor a deviation chart.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
         "group_spreads": {
           "description": "The spread used for each group; `null` for a group no observation\nnames. Empty for a deviation chart, whose spread is shared.",
           "items": {
@@ -3818,6 +3833,7 @@
         "mr_lcl",
         "sigma_hat",
         "group_spreads",
+        "group_estimated",
         "i_points",
         "mr_points",
         "in_control"
@@ -6925,13 +6941,16 @@
         },
         "options": {
           "additionalProperties": false,
-          "description": "The known centre line of each group, omitted: estimated per group; and the factor every standard error is scaled by, omitted: 1.",
+          "description": "The known centre line of each group, null for one to estimate, omitted: estimated for every group; and the factor every standard error is scaled by, omitted: 1.",
           "properties": {
             "centers": {
               "anyOf": [
                 {
                   "items": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "null"
+                    ]
                   },
                   "type": "array"
                 },
@@ -7005,7 +7024,7 @@
         },
         "options": {
           "additionalProperties": false,
-          "description": "The run tests, and the known spread of each group; omitted, estimated per group.",
+          "description": "The run tests, and the known spread of each group, null for one to estimate; omitted, estimated for every group.",
           "properties": {
             "rules": {
               "anyOf": [
@@ -7043,7 +7062,10 @@
               "anyOf": [
                 {
                   "items": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "null"
+                    ]
                   },
                   "type": "array"
                 },
@@ -7097,13 +7119,16 @@
         },
         "options": {
           "additionalProperties": false,
-          "description": "The known centre line of each group, omitted: estimated per group; and the factor every standard error is scaled by, omitted: 1.",
+          "description": "The known centre line of each group, null for one to estimate, omitted: estimated for every group; and the factor every standard error is scaled by, omitted: 1.",
           "properties": {
             "centers": {
               "anyOf": [
                 {
                   "items": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "null"
+                    ]
                   },
                   "type": "array"
                 },

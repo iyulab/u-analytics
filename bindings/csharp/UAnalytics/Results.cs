@@ -109,7 +109,8 @@ public enum ShortRunScale
 /// centred at 0. <see cref="Groups"/> holds the group of each observation; a point's group is
 /// <c>Groups[point.Index]</c>. <see cref="SigmaHat"/> is 1 on the standardized scale.
 /// <see cref="GroupSpreads"/> is the spread used for each group (<c>null</c> for a group no
-/// observation names) and empty on the deviation scale. The moving-range points start at index 1.
+/// observation names), <see cref="GroupEstimated"/> whether it was estimated from these observations; both are empty on the
+/// deviation scale. The moving-range points start at index 1.
 /// </summary>
 public sealed record ShortRunChartResult(
     ShortRunScale Scale,
@@ -118,6 +119,7 @@ public sealed record ShortRunChartResult(
     double MrCl, double MrUcl, double MrLcl,
     double SigmaHat,
     IReadOnlyList<double?> GroupSpreads,
+    IReadOnlyList<bool> GroupEstimated,
     IReadOnlyList<ChartPoint> IPoints,
     IReadOnlyList<ChartPoint> MrPoints,
     bool InControl);
@@ -208,13 +210,15 @@ public sealed record PChartResult(double PBar, IReadOnlyList<AttributeChartPoint
 /// <summary>
 /// Short-run attributes chart (standardized P or U): each point against the centre of its own
 /// group. <see cref="Groups"/> holds the group of each sample; <see cref="GroupCenters"/> the centre
-/// line used for each group (<c>null</c> for a group no sample names); <see cref="Phi"/> the factor
+/// line used for each group (<c>null</c> for a group no sample names); <see cref="GroupEstimated"/> whether it was
+/// estimated from these samples; <see cref="Phi"/> the factor
 /// every standard error is scaled by (1 without a correction). Every point carries its
 /// own group's <c>Cl</c> and limits, and <c>Z</c> on the scale where every limit is ±3.
 /// </summary>
 public sealed record ShortRunAttributeChartResult(
     IReadOnlyList<int> Groups,
     IReadOnlyList<double?> GroupCenters,
+    IReadOnlyList<bool> GroupEstimated,
     double Phi,
     IReadOnlyList<AttributeChartPoint> Points,
     bool InControl);
