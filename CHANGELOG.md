@@ -8,6 +8,10 @@ Maintained from 0.5.0 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+## [0.42.0] - 2027-01-02
+
+The .NET client is `UAnalytics` 0.36.0.
+
 ### Added
 
 - `cumulative_incidence`, on every surface (C ABI `uanalytics_cumulative_incidence`, .NET `CumulativeIncidence`): for
